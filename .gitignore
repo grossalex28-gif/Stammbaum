@@ -1,0 +1,7 @@
+node_modules/
+*.log
+.firebase/
+# Familiendaten gehören nicht ins Repository
+*.json.bak
+Stammbaum_*.html
+/Stammbaum.html

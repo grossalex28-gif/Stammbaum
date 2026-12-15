@@ -1,0 +1,20 @@
+{
+  "name": "familienstammbaum",
+  "private": true,
+  "type": "module",
+  "description": "Familienstammbaum als Web-App mit gemeinsamer, geschützter Bearbeitung (Firebase)",
+  "scripts": {
+    "build:vendor": "esbuild tools/firebase-entry.js --bundle --format=esm --minify --legal-comments=eof --outfile=web/vendor/firebase.js",
+    "build:offline": "node tools/build-offline.mjs Stammbaum.html",
+    "serve": "node tests/serve.mjs web 5055",
+    "test:rules": "firebase emulators:exec --only firestore \"node --test tests/rules.test.mjs\"",
+    "test:e2e": "firebase emulators:exec --only auth,firestore \"node tests/e2e.mjs\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "esbuild": "^0.28.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^15.40.0",
+    "playwright": "^1.50.0"
+  }
+}

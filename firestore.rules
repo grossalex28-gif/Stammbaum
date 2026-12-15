@@ -1,0 +1,128 @@
+rules_version = '2';
+// Sicherheitsregeln für den Familienstammbaum.
+// Grundsatz: Niemand sieht oder ändert etwas, ohne angemeldet UND Mitglied der jeweiligen Familie zu sein.
+// Rollen pro Familie: owner (Verwalter), editor (darf bearbeiten), viewer (darf nur ansehen).
+service cloud.firestore {
+  match /databases/{db}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function verified() { return signedIn() && request.auth.token.email_verified == true; }
+    function validId(id) { return id.matches('^[A-Za-z0-9_-]{1,40}$'); }
+    function shortStr(v, n) { return v is string && v.size() <= n; }
+
+    match /trees/{t} {
+      function treeDoc() { return get(/databases/$(db)/documents/trees/$(t)).data; }
+      function isMember() { return signedIn() && request.auth.uid in treeDoc().memberIds; }
+      function myRole() { return treeDoc().members[request.auth.uid].role; }
+      function canEdit() { return isMember() && myRole() in ['owner', 'editor']; }
+      function isOwner() { return isMember() && myRole() == 'owner'; }
+
+      function memberEntryOk(m) {
+        return m is map && m.keys().hasOnly(['role', 'name', 'email'])
+          && m.role in ['owner', 'editor', 'viewer'] && shortStr(m.get('name', ''), 120) && shortStr(m.get('email', ''), 200);
+      }
+      function consistent(d) { return d.memberIds is list && d.memberIds.toSet() == d.members.keys().toSet(); }
+      function metaOk(d) {
+        return shortStr(d.title, 200) && (d.rootId == null || shortStr(d.rootId, 40)) && d.settings is map;
+      }
+
+      // Lesen nur für Mitglieder (Abfrage "memberIds enthält mich")
+      allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
+
+      // Neue Familie: nur angemeldete, bestätigte Nutzer, die sich selbst als einzigen Verwalter eintragen
+      allow create: if verified()
+        && request.resource.data.memberIds == [request.auth.uid]
+        && request.resource.data.members.keys().hasOnly([request.auth.uid])
+        && request.resource.data.members[request.auth.uid].role == 'owner'
+        && memberEntryOk(request.resource.data.members[request.auth.uid])
+        && metaOk(request.resource.data);
+
+      allow update: if signedIn() && (
+        // Bearbeiter: nur Titel, Wurzelperson und Darstellung
+        (request.auth.uid in resource.data.memberIds
+          && resource.data.members[request.auth.uid].role in ['owner', 'editor']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy'])
+          && metaOk(request.resource.data))
+        // Verwalter: darf zusätzlich Mitglieder und Rollen ändern, bleibt aber selbst Verwalter
+        || (request.auth.uid in resource.data.memberIds
+          && resource.data.members[request.auth.uid].role == 'owner'
+          && request.resource.data.members[request.auth.uid].role == 'owner'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy', 'members', 'memberIds'])
+          && consistent(request.resource.data)
+          && metaOk(request.resource.data))
+        // Beitritt mit gültigem Einladungscode
+        || joinWithInvite()
+        // Mitglied verlässt die Familie (Verwalter kann nicht austreten, nur löschen)
+        || leave()
+      );
+
+      function joinWithInvite() {
+        let d = request.resource.data;
+        let uid = request.auth.uid;
+        let inv = /databases/$(db)/documents/trees/$(t)/invites/$(d.joinCode);
+        return verified()
+          && !(uid in resource.data.memberIds)
+          && d.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds', 'joinCode'])
+          && d.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
+          && consistent(d)
+          && memberEntryOk(d.members[uid])
+          && d.joinCode is string && validId(d.joinCode)
+          && exists(inv)
+          && get(inv).data.expires > request.time
+          && d.members[uid].role == get(inv).data.role;
+      }
+      function leave() {
+        let d = request.resource.data;
+        let uid = request.auth.uid;
+        return uid in resource.data.memberIds
+          && resource.data.members[uid].role != 'owner'
+          && d.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds'])
+          && d.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
+          && !(uid in d.members) && consistent(d);
+      }
+
+      allow delete: if signedIn() && request.auth.uid in resource.data.memberIds
+        && resource.data.members[request.auth.uid].role == 'owner';
+
+      match /persons/{p} {
+        allow read: if isMember();
+        allow delete: if canEdit();
+        allow create, update: if canEdit() && validId(p)
+          && request.resource.data.keys().hasOnly(['name', 'gender', 'birth', 'death', 'birthPlace', 'notes', 'photo', 'dx', 'dy'])
+          && shortStr(request.resource.data.name, 200) && shortStr(request.resource.data.notes, 5000)
+          && shortStr(request.resource.data.birth, 60) && shortStr(request.resource.data.death, 60)
+          && shortStr(request.resource.data.birthPlace, 200) && request.resource.data.gender in ['', 'm', 'f', 'd']
+          && (request.resource.data.photo == null || (request.resource.data.photo is string && validId(request.resource.data.photo)))
+          && request.resource.data.dx is number && request.resource.data.dy is number;
+      }
+      match /unions/{u} {
+        allow read: if isMember();
+        allow delete: if canEdit();
+        allow create, update: if canEdit() && validId(u)
+          && request.resource.data.keys().hasOnly(['partners', 'children', 'type', 'married'])
+          && request.resource.data.partners is list && request.resource.data.partners.size() <= 2
+          && request.resource.data.children is list && request.resource.data.children.size() <= 60
+          && shortStr(request.resource.data.type, 20) && shortStr(request.resource.data.married, 60);
+      }
+      match /photos/{ph} {
+        allow read: if isMember();
+        allow delete: if canEdit();
+        allow create, update: if canEdit() && validId(ph)
+          && request.resource.data.keys().hasOnly(['data'])
+          && request.resource.data.data is string && request.resource.data.data.size() < 900000
+          && request.resource.data.data.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$');
+      }
+      match /invites/{code} {
+        // Wer den (geheimen, zufälligen) Code kennt, darf genau diese Einladung lesen
+        allow get: if signedIn() && validId(code);
+        allow list, delete: if isOwner();
+        allow create: if isOwner() && validId(code) && code.size() >= 20
+          && request.resource.data.keys().hasOnly(['role', 'expires', 'createdBy'])
+          && request.resource.data.role in ['editor', 'viewer']
+          && request.resource.data.expires is timestamp
+          && request.resource.data.expires < request.time + duration.value(31, 'd')
+          && request.resource.data.createdBy == request.auth.uid;
+      }
+    }
+  }
+}
