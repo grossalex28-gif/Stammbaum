@@ -297,7 +297,7 @@ const PALETTES = {family:UCOL, soft:UCOL_SOFT};
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const PAPER = {A4:[210,297], A3:[297,420], A2:[420,594], A1:[594,841], A0:[841,1189]};
 const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A3', orient:'auto', margin:10, printTitle:true,
-  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2};
+  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false};
 
 /* ---------- Zustand ---------- */
 let S = null, PHOTOS = {}, selected = null, group = new Set();
@@ -346,6 +346,21 @@ function longDate(v){
   m = t.match(/^(\d{1,2})[.\/](\d{4})$/);
   if (m && +m[1] >= 1 && +m[1] <= 12) return MONTHS[m[1] - 1] + ' ' + m[2];
   return t.replace(/\b(Jan|Feb|Mär|Maer|Mrz|Apr|Jun|Jul|Aug|Sept|Sep|Okt|Nov|Dez)\b\.?/gi, w => { const k = MON_AB[w.replace('.', '').toLowerCase()]; return k ? MONTHS[k - 1] : w; });
+}
+/* Geburtsdatum als sortierbare Zahl (JJJJMMTT); erkennt 12.03.1950, 1950-03-12, 03/1950, März 1950, ca. 1950 … – sonst null */
+function birthKey(p){
+  const t = String(p && p.birth || '').trim(); if (!t) return null;
+  let m = t.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})/); if (m) return +m[3] * 1e4 + +m[2] * 100 + +m[1];
+  m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return +m[1] * 1e4 + +m[2] * 100 + +m[3];
+  m = t.match(/^(\d{1,2})[.\/](\d{4})$/); if (m) return +m[2] * 1e4 + +m[1] * 100;
+  const y = t.match(/\b(\d{4})\b/); if (!y) return null;
+  const mon = t.toLowerCase().match(/jan|feb|mär|maer|mrz|mar|apr|mai|jun|jul|aug|sep|okt|oct|nov|dez|dec/);
+  return +y[1] * 1e4 + (mon ? MON_AB[mon[0]] || 0 : 0) * 100;
+}
+/* Geschwister nach Alter (älteste zuerst); ohne Datum behalten sie ihren Platz in der Reihenfolge */
+function ageSorted(children){
+  const known = children.filter(c => birthKey(S.persons[c]) !== null).sort((a, b) => birthKey(S.persons[a]) - birthKey(S.persons[b]));
+  let k = 0; return children.map(c => birthKey(S.persons[c]) === null ? c : known[k++]);
 }
 /* Textzeilen unter dem Namen: Geburt, Tod, Ehe(n), optional Notizen */
 const MEASURE = document.createElement('canvas').getContext('2d');
@@ -577,17 +592,33 @@ function computeLayout(){
   edges.forEach(e => (edgesByRow[gen[e.c]] = edgesByRow[gen[e.c]] || []).push(e));
   const crossRow = g => edgesByRow[g] ? countCross(edgesByRow[g].map(e => [uAnchor(e.u), px(e.c)])) : 0;
   const crossings = () => gens.reduce((s, g) => s + crossRow(g), 0);
+  // Option „Geschwister nach Alter“: feste Reihenfolge je Familie, sonst die eingetragene als Feinsortierung
+  const ageOrder = !!S.settings.ageOrder, sibIdx = new Map();
+  S.unions.forEach(u => (ageOrder ? ageSorted(u.children) : u.children).forEach((c, i) => sibIdx.set(u.id + '|' + c, i)));
+  function enforceAge(){
+    S.unions.forEach(u => {
+      if (u.children.length < 2) return;
+      const ord = ageSorted(u.children), g = gen[ord[0]], row = rows[g], blks = ord.map(c => blockOf[c]);
+      if (!row || new Set(blks).size !== blks.length || blks.some(b => b.gen !== g)) return;
+      const slots = blks.map(b => row.indexOf(b)).sort((a, b) => a - b);
+      slots.forEach((sl, i) => row[sl] = blks[i]);
+    });
+    gens.forEach(g => placeSeq(rows[g]));
+  }
+  // Geschwister dürfen beim Entwirren nicht aneinander vorbeigetauscht werden
+  const sibs = (a, b) => a.members.some(x => puOf[x].some(u => b.members.some(y => u.children.includes(y))));
+  const canSwap = ageOrder ? (row, i) => !sibs(row[i], row[i + 1]) : undefined;
   function key(b, down, med){
     const v = [];
     b.members.forEach(m => {
-      // Geschwister behalten ihre Reihenfolge (Geburtsreihenfolge) als Feinsortierung
-      if (down) puOf[m].forEach(u => v.push(uAnchor(u) + u.children.indexOf(m) * 1e-3));
+      if (down) puOf[m].forEach(u => v.push(uAnchor(u) + sibIdx.get(u.id + '|' + m) * 1e-3));
       else uOf[m].forEach(u => { if (u.children.length) v.push(med ? median(u.children.map(px)) : mean(u.children, px)); });
     });
     if (!v.length) return b.x;
     return med ? median(v) : v.reduce((s, x) => s + x, 0) / v.length;
   }
   const snap = () => gens.map(g => rows[g].slice());
+  if (ageOrder) enforceAge();
   let best = snap(), bestC = crossings();
   // abwechselnd Mittelwert und Median: findet unterschiedliche Reihenfolgen, die beste gewinnt.
   // Bei kleineren Bäumen wird zusätzlich in jedem Durchlauf entwirrt (gründlicher, bei bis zu 60 Personen noch schnell)
@@ -598,12 +629,13 @@ function computeLayout(){
       const row = rows[g]; row.forEach(b => b.k = key(b, down, med));
       row.sort((a, b) => (a.k - b.k) || (a.x - b.x)); placeSeq(row);
     });
-    if (deep) transposeRows(gens, rows, crossRow, placeSeq);
+    if (ageOrder) enforceAge();
+    if (deep) transposeRows(gens, rows, crossRow, placeSeq, canSwap);
     const c = crossings(); if (c < bestC){ bestC = c; best = snap(); }
   }
   gens.forEach((g, i) => { rows[g] = best[i]; placeSeq(rows[g]); });
   // Feinschliff: benachbarte Blöcke tauschen, solange das Kreuzungen spart
-  if (bestC > 0){ transposeRows(gens, rows, crossRow, placeSeq); bestC = crossings(); }
+  if (bestC > 0){ transposeRows(gens, rows, crossRow, placeSeq, canSwap); bestC = crossings(); }
   // 2) Positionen: Eltern über Kinder zentrieren, ohne Reihenfolge zu ändern
   for (let it = 0; it < 80; it++){
     const seq = it % 2 === 0 ? gens : gens.slice().reverse();
@@ -969,6 +1001,34 @@ function selectFamily(dir){
   setGroup([...ids], {top, label});
   status(`${label}: ${ids.size} Personen markiert – ziehen zum Verschieben`);
 }
+/* Von Hand verschobene Geschwister, deren Reihenfolge dem Alter widerspricht, samt ihren Familien
+   wieder an den automatischen Platz setzen (dort stehen sie nach Alter, die Nachkommen wandern mit) */
+function fixAgeOffsets(unions){
+  const pos = targetPositions(), reset = new Set(); let n = 0;
+  unions.forEach(u => {
+    const ord = ageSorted(u.children).filter(c => pos[c] && birthKey(S.persons[c]) !== null);
+    if (ord.length < 2) return;
+    const byX = ord.slice().sort((a, b) => pos[a].x - pos[b].x);
+    if (ord.every((c, i) => c === byX[i])) return;
+    ord.forEach(c => familyDown([c]).forEach(x => reset.add(x))); n++;
+  });
+  reset.forEach(id => { S.persons[id].dx = 0; S.persons[id].dy = 0; });
+  return n;
+}
+/* Kinder der Familien dauerhaft nach Alter ordnen (Familie oder ganzer markierter Zweig) */
+function sortByAge(unions){
+  const fam = unions.filter(u => u.children.length > 1);
+  const noDate = new Set(fam.flatMap(u => u.children.filter(c => birthKey(S.persons[c]) === null))).size;
+  const ok = commit(() => {
+    let changed = false;
+    fam.forEach(u => { const o = ageSorted(u.children); if (o.some((c, i) => c !== u.children[i])){ u.children = o; changed = true; } });
+    layout = computeLayout();
+    if (!fixAgeOffsets(fam) && !changed) return false;
+  });
+  if (!ok) layout = computeLayout();
+  const hint = noDate ? ` (${noDate} ohne Geburtsdatum ${noDate === 1 ? 'bleibt' : 'bleiben'} an ${noDate === 1 ? 'seinem' : 'ihrem'} Platz)` : '';
+  status(ok ? 'Nach Alter sortiert' + hint : 'Schon nach Alter sortiert' + hint);
+}
 /* aktuelle Familien in der Markierung (für die Linienfarbe) */
 function groupUnions(){
   return S.unions.filter(u => u.children.length && u.partners.some(p => group.has(p)) && u.children.some(c => group.has(c)));
@@ -1188,7 +1248,8 @@ function displaySettingsHTML(){
     <label>Kartenform</label>
     <div class="seg"><label><input type="radio" name="cs" value="o" data-set="cardStyle"${st.cardStyle === 'o' ? ' checked' : ''}>Nur Foto</label><label><input type="radio" name="cs" value="h" data-set="cardStyle"${st.cardStyle === 'h' ? ' checked' : ''}>Karte quer</label><label><input type="radio" name="cs" value="v" data-set="cardStyle"${st.cardStyle === 'v' ? ' checked' : ''}>Karte hoch</label></div>
     <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:8px"><input type="checkbox" data-set="showNames"${st.showNames ? ' checked' : ''}> Namen &amp; Daten unter den Fotos anzeigen (bei „Nur Foto“)</label>
-    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:6px"><input type="checkbox" data-set="showNotes"${st.showNotes ? ' checked' : ''}> Notizen im Baum anzeigen</label>`;
+    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:6px"><input type="checkbox" data-set="showNotes"${st.showNotes ? ' checked' : ''}> Notizen im Baum anzeigen</label>
+    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:6px" title="Kinder jeder Familie von links nach rechts vom ältesten zum jüngsten; ihre Familien wandern mit"><input type="checkbox" data-set="ageOrder"${st.ageOrder ? ' checked' : ''}> Geschwister nach Alter sortieren (älteste links)</label>`;
 }
 function linesSettingsHTML(){
   const st = S.settings, r = (k, v, l) => `<label><input type="radio" value="${v}" data-set="${k}"${st[k] === v ? ' checked' : ''}>${l}</label>`;
@@ -1215,6 +1276,12 @@ function bindSettings(root, onChange){
       if (k === 'lineColor' && S.settings.lineMode !== 'single'){ S.settings.lineMode = 'single'; const rb = root.querySelector('[data-set=lineMode][value=single]'); if (rb) rb.checked = true; }
       if (inp.type === 'range') inp.nextElementSibling.textContent = inp.value + ' px';
       if (/^line|partnerColor/.test(k)) redrawLines();
+      else if (k === 'ageOrder'){
+        layout = computeLayout();
+        const n = S.settings.ageOrder ? fixAgeOffsets(S.unions) : 0;
+        animateTo(targetPositions());
+        status(S.settings.ageOrder ? 'Geschwister nach Alter sortiert' + (n ? ` – ${n} von Hand verschobene Familie${n === 1 ? '' : 'n'} wieder eingereiht` : '') : 'Geschwister wieder frei angeordnet');
+      }
       else { applyDims(); layout = computeLayout(); syncCards(); curPos = targetPositions(); applyPositions(); }
       if (onChange) onChange();
     });
@@ -1261,7 +1328,7 @@ function renderPanel0(){
       ${fams.length && !READONLY ? `<h3>Linienfarbe der Familie</h3>
       <div class="colrow"><label class="cpick"><input type="color" id="gColor" value="${fc}"> Für ${fams.length} Familie${fams.length === 1 ? '' : 'n'} in der Markierung</label>${anyOwn ? '<button class="btn small" id="gColorX">Zurücksetzen</button>' : ''}</div>` : ''}
       <h3>Anordnen</h3>
-      <div class="addgrid"><button class="btn" id="gTidy">Nur diese aufräumen</button><button class="btn" id="gReset">Automatischer Platz</button><button class="btn" id="gFit">Auf Auswahl zoomen</button><button class="btn" id="gClear">Markierung aufheben</button></div>
+      <div class="addgrid">${fams.some(u => u.children.length > 1) && !READONLY ? '<button class="btn" id="gAge" title="Kinder jeder markierten Familie nach Alter, ihre Familien wandern mit">↔ Nach Alter sortieren</button>' : ''}<button class="btn" id="gTidy">Nur diese aufräumen</button><button class="btn" id="gReset">Automatischer Platz</button><button class="btn" id="gFit">Auf Auswahl zoomen</button><button class="btn" id="gClear">Markierung aufheben</button></div>
       <h3>Markiert</h3>
       <div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${ids.map(id => chip(id)).join('')}</div>`;
     el.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { select(c.dataset.go); centerOn(c.dataset.go); });
@@ -1269,6 +1336,7 @@ function renderPanel0(){
     $('#gReset').onclick = () => commit(() => { ids.forEach(id => { S.persons[id].dx = 0; S.persons[id].dy = 0; }); });
     $('#gTidy').onclick = () => commit(() => tidyLayout(ids));
     $('#gFit').onclick = () => fitView(true, ids);
+    if ($('#gAge')) $('#gAge').onclick = () => sortByAge(fams);
     if ($('#gUp')) $('#gUp').onclick = () => selectFamily('up');
     if ($('#gDown')) $('#gDown').onclick = () => selectFamily('down');
     const gc = $('#gColor');
@@ -1316,10 +1384,10 @@ function renderPanel0(){
   h += `<h3>Ehepartner / Ex</h3>`;
   const pu2 = unionsOf(id).filter(u => u.partners.length === 2);
   h += pu2.length ? pu2.map(u => `<div class="relrow">${chip(other(u, id))}<select data-ut="${u.id}">${relOpts(u.type)}</select><button class="x" data-unpart="${u.id}" title="Beziehung entfernen">×</button></div><label class="mdate">Hochzeitsdatum<input type="text" data-um="${u.id}" value="${esc(u.married || '')}" placeholder="z. B. 14.06.1959"></label>`).join('') : '<div class="empty">Keine Partner eingetragen</div>';
-  h += `<h3>Kinder</h3>`;
   const ku = unionsOf(id).filter(u => u.children.length);
+  h += `<h3>Kinder</h3>${ku.some(u => u.children.length > 1) && !READONLY ? '<button class="btn small" id="pAge" style="margin-bottom:6px" title="Kinder von links nach rechts vom ältesten zum jüngsten; ihre Familien wandern mit">↔ Nach Alter sortieren</button>' : ''}`;
   h += ku.length ? ku.map(u => { const o = other(u, id);
-    return `<div class="kgroup" style="border-color:${unionColor(u)}"><div class="kh"><span>${o ? `mit <b>${esc(pname(o))}</b>` : 'anderer Elternteil unbekannt'}</span><input type="color" data-uc="${u.id}" value="${unionColor(u)}" title="Linienfarbe dieser Familie">${u.color ? `<button class="x" data-ucx="${u.id}" title="Eigene Farbe entfernen">↺</button>` : ''}</div>${u.children.map(c => `<div class="relrow">${chip(c)}<button class="x" data-unc="${u.id}:${c}" title="Kind-Verbindung lösen">×</button></div>`).join('')}</div>`; }).join('') : '<div class="empty">Keine Kinder eingetragen</div>';
+    return `<div class="kgroup" style="border-color:${unionColor(u)}"><div class="kh"><span>${o ? `mit <b>${esc(pname(o))}</b>` : 'anderer Elternteil unbekannt'}</span><input type="color" data-uc="${u.id}" value="${unionColor(u)}" title="Linienfarbe dieser Familie">${u.color ? `<button class="x" data-ucx="${u.id}" title="Eigene Farbe entfernen">↺</button>` : ''}</div>${(S.settings.ageOrder ? ageSorted(u.children) : u.children).map(c => `<div class="relrow">${chip(c)}<button class="x" data-unc="${u.id}:${c}" title="Kind-Verbindung lösen">×</button></div>`).join('')}</div>`; }).join('') : '<div class="empty">Keine Kinder eingetragen</div>';
 
   h += `<div class="dz">${id !== S.rootId ? '<button class="btn" id="pRoot">Als Wurzelperson festlegen</button>' : ''}<button class="btn" id="pCenter">Zentrieren</button>${id !== S.rootId ? '<button class="btn danger" id="pDel">Person löschen</button>' : ''}</div>`;
   el.innerHTML = h;
@@ -1355,6 +1423,7 @@ function renderPanel0(){
   if ($('#pPhotoDel')) $('#pPhotoDel').onclick = () => commit(() => { p.photo = null; });
   if ($('#pRoot')) $('#pRoot').onclick = () => commit(() => { S.rootId = id; });
   $('#pCenter').onclick = () => centerOn(id);
+  if ($('#pAge')) $('#pAge').onclick = () => sortByAge(ku);
   if ($('#pDel')) $('#pDel').onclick = () => deletePerson(id);
 }
 function pickPhoto(id){
@@ -1826,7 +1895,8 @@ function tidyLayout(only){
   S.unions.forEach(u => u.children.forEach(c => { if (rowOf[c] !== undefined) (edgesByRow[rowOf[c]] = edgesByRow[rowOf[c]] || []).push({u, c}); }));
   const uAnchor = u => u.partners.length ? mean(u.partners, px) : mean(u.children, px);
   const crossRow = r => edgesByRow[r] ? countCross(edgesByRow[r].map(e => [uAnchor(e.u), px(e.c)])) : 0;
-  transposeRows(rowKeys, rows, crossRow, seqRow, (row, i) => row.gaps[i + 1] === BLOCK_GAP);
+  const tSibs = (a, b) => a.members.some(x => puOf[x].some(u => b.members.some(y => u.children.includes(y))));
+  transposeRows(rowKeys, rows, crossRow, seqRow, (row, i) => row.gaps[i + 1] === BLOCK_GAP && !(S.settings.ageOrder && tSibs(row[i], row[i + 1])));
   function desired(b){
     let sum = b.anchor * 0.6, n = 0.6;
     b.members.forEach(m => {

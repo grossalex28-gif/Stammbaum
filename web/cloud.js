@@ -180,7 +180,7 @@ function cleanSettings(st){
     else if (['lineColor', 'partnerColor'].includes(k)){ if (COLOR_RE.test(v)) o[k] = v; }
     else if (k === 'lineWidth'){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(1, Math.min(6, v)); }
     else if (['photo', 'margin'].includes(k)){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(0, Math.min(400, v)); }
-    else if (['showNames', 'showNotes', 'printTitle'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
+    else if (['showNames', 'showNotes', 'printTitle', 'ageOrder'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
   }
   return o;
 }
