@@ -108,6 +108,7 @@ function showLogin(closable = false){
 
 async function afterLogin(){
   closeModal();
+  checkAdmin();
   const pend = localStorage.getItem('fs_join');
   if (pend){ localStorage.removeItem('fs_join'); const [t, c] = pend.split('~'); return join(t, c); }
   // Anmeldung aus dem lokalen Modus: den geöffneten Stand online übernehmen?
@@ -120,11 +121,12 @@ async function afterLogin(){
 }
 function openAccount(){
   const m = openModal(`<h2>Konto</h2><p>Angemeldet als <b>${esc(user.displayName || '')}</b> ${esc(user.email || '')}</p>
-    <div class="dz" style="border:none;padding-top:0"><button class="btn" id="acFam">Meine Familien…</button>${Cloud.active ? '<button class="btn" id="acMem">Mitglieder &amp; Einladen…</button>' : ''}<button class="btn danger" id="acOut">Abmelden</button></div>
+    <div class="dz" style="border:none;padding-top:0"><button class="btn" id="acFam">Meine Familien…</button>${isAdmin ? `<button class="btn${Cloud.pendingRequests ? ' primary' : ''}" id="acReq">Familien-Anfragen${Cloud.pendingRequests ? ' (' + Cloud.pendingRequests + ')' : ''}…</button>` : ''}${Cloud.active ? '<button class="btn" id="acMem">Mitglieder &amp; Einladen…</button>' : ''}<button class="btn danger" id="acOut">Abmelden</button></div>
     <p class="hint-s">Die Daten liegen geschützt in eurer Firebase-Datenbank. Nur eingeladene Mitglieder einer Familie können sie lesen.</p>
     <div class="acts"><button type="button" class="btn" data-close>Schließen</button></div>`);
   m.querySelector('[data-close]').onclick = closeModal;
   m.querySelector('#acFam').onclick = () => openFamilies();
+  if (isAdmin) m.querySelector('#acReq').onclick = openRequests;
   if (Cloud.active) m.querySelector('#acMem').onclick = openMembers;
   m.querySelector('#acOut').onclick = logout;
 }
@@ -157,17 +159,20 @@ async function openFamilies(required){
     ${list.length ? list.map(d => { const t = d.data(), r = (t.members[user.uid] || {}).role;
       return `<button type="button" class="btn savedrow" data-id="${esc(d.id)}" style="display:block;width:100%;text-align:left;margin-top:8px;padding:10px 12px">
         <b>${esc(t.title || 'Familie')}</b>${d.id === Cloud.treeId ? ' <small>(geöffnet)</small>' : ''}<br><small>${ROLE[r] || ''} · ${(t.memberIds || []).length} Mitglied${(t.memberIds || []).length === 1 ? '' : 'er'}</small></button>`; }).join('')
-      : '<p class="empty">Du bist noch in keiner Familie. Lege eine neue an oder lass dir einen Einladungslink schicken.</p>'}
+      : `<p class="empty">Du bist noch in keiner Familie. ${isAdmin ? 'Lege eine neue an' : 'Beantrage eine neue Familie'} oder lass dir einen Einladungslink schicken.</p>`}${isAdmin ? `<p class="hint-s" style="margin-top:12px"><a href="#" id="fmReq">Familien-Anfragen verwalten${Cloud.pendingRequests ? ' (' + Cloud.pendingRequests + ' offen)' : ''}</a></p>` : ''}
     <div class="acts">${required && !Cloud.active ? '' : '<button type="button" class="btn" data-close>Schließen</button>'}<button type="button" class="btn primary" id="fmNew">＋ Neue Familie</button></div>`, {closable:!required || Cloud.active});
   const c = m.querySelector('[data-close]'); if (c) c.onclick = closeModal;
   m.querySelectorAll('.savedrow').forEach(b => b.onclick = () => { closeModal(); openTree(b.dataset.id); });
-  m.querySelector('#fmNew').onclick = openNewFamily;
+  m.querySelector('#fmNew').onclick = () => newFamilyClick();
+  const fr = m.querySelector('#fmReq'); if (fr) fr.onclick = e => { e.preventDefault(); openRequests(); };
 }
 Cloud.openFamilies = () => openFamilies();
 
-function openNewFamily(){
+function openNewFamily(a){
+  const ap = a && a.status === 'approved' ? a : null;
   const m = openModal(`<form><h2>Neue Familie anlegen</h2>
-    <label>Name der Familie<input type="text" name="title" required placeholder="z. B. Familie Muster"></label>
+    ${ap ? `<p class="info">Deine Anfrage für <b>„${esc(ap.title)}“</b> wurde freigegeben. Du kannst jetzt eine Familie anlegen.</p>` : ''}
+    <label>Name der Familie<input type="text" name="title" required placeholder="z. B. Familie Muster" value="${ap ? esc(ap.title) : ''}"></label>
     <label>Wurzelperson (älteste Person, mit der der Baum beginnt)<input type="text" name="root" placeholder="Vor- und Nachname"></label>
     <p class="hint-s">Oder einen vorhandenen Stand übernehmen:</p>
     <div class="dz" style="border:none;padding-top:0"><button type="button" class="btn" id="nfFile">Aus Datei (.html / .json)…</button><button type="button" class="btn" id="nfLocal">Aus diesem Browser…</button></div>
@@ -193,6 +198,86 @@ async function pickLocalState(){
   m.querySelector('[data-back]').onclick = openNewFamily;
   m.querySelectorAll('.savedrow').forEach(b => b.onclick = () => createFamily(trees[+b.dataset.i]));
 }
+/* ---------- Freigabe neuer Familien (damit der Speicher nicht ausufert) ---------- */
+let isAdmin = false;
+async function checkAdmin(){
+  try { isAdmin = (await getDoc(doc(db, 'admins', user.uid))).exists(); } catch(_){ isAdmin = false; }
+  Cloud.isAdmin = isAdmin;
+  if (isAdmin) refreshRequests();
+}
+async function refreshRequests(){
+  try {
+    const n = (await getDocs(query(collection(db, 'approvals'), where('status', '==', 'pending')))).size;
+    Cloud.pendingRequests = n;
+    $('#bAccount').textContent = '☁ ' + firstName(user) + (n ? ` · ${n} Anfrage${n === 1 ? '' : 'n'}` : '');
+    if (n) status(`${n} offene Familien-Anfrage${n === 1 ? '' : 'n'}: unter „☁ Konto“ freigeben`);
+  } catch(_){}
+}
+async function myApproval(){
+  try { const d = await getDoc(doc(db, 'approvals', user.uid)); return d.exists() ? d.data() : null; } catch(_){ return null; }
+}
+const fmtDay = ts => ts && ts.toDate ? ts.toDate().toLocaleDateString('de-DE') : '';
+async function newFamilyClick(){
+  if (isAdmin) return openNewFamily();
+  const a = await myApproval();
+  if (a && a.status === 'approved') return openNewFamily(a);
+  if (a && a.status === 'pending') return showPending(a);
+  openRequest(a);
+}
+function showPending(a){
+  const m = openModal(`<h2>Anfrage wartet auf Freigabe</h2>
+    <p>Deine Anfrage für <b>„${esc(a.title)}“</b>${fmtDay(a.at) ? ' vom ' + fmtDay(a.at) : ''} ist noch nicht freigegeben. Schau später wieder vorbei, die Freigabe erscheint dann hier.</p>
+    <p class="hint-s">In der Zwischenzeit kannst du über einen Einladungslink einer bestehenden Familie beitreten.</p>
+    <div class="acts"><button type="button" class="btn danger left" id="rqDel">Anfrage zurückziehen</button><button type="button" class="btn" data-back>Zurück</button></div>`, {closable:Cloud.active});
+  m.querySelector('[data-back]').onclick = () => openFamilies();
+  m.querySelector('#rqDel').onclick = async () => {
+    if (!confirm('Anfrage zurückziehen?')) return;
+    await deleteDoc(doc(db, 'approvals', user.uid)).catch(e => alert('Fehler: ' + (e.code || e.message)));
+    openFamilies();
+  };
+}
+function openRequest(prev, title){
+  const m = openModal(`<form><h2>Neue Familie beantragen</h2>
+    <p>Neue Familien werden vom Betreiber freigegeben, damit der Speicher nicht überlastet wird. Nach der Freigabe kannst du die Familie hier anlegen${S && Object.keys(S.persons).length > 1 ? ' und deinen Stand aus diesem Browser übernehmen' : ''}.</p>
+    ${prev && prev.status === 'rejected' ? `<p class="info">Deine letzte Anfrage („${esc(prev.title)}“) wurde nicht freigegeben.</p>` : ''}
+    <label>Name der Familie<input type="text" name="title" required maxlength="200" placeholder="z. B. Familie Muster" value="${esc(title || '')}"></label>
+    <label>Kurze Nachricht (optional)<textarea name="note" rows="3" maxlength="500" placeholder="Wer bist du, für wen ist der Stammbaum?"></textarea></label>
+    <div class="err"></div>
+    <div class="acts"><button type="button" class="btn" data-back>Zurück</button><button class="btn primary">Anfrage senden</button></div></form>`, {closable:Cloud.active});
+  m.querySelector('[data-back]').onclick = () => openFamilies();
+  m.querySelector('form').onsubmit = async e => {
+    e.preventDefault();
+    const t = m.querySelector('[name=title]').value.trim().slice(0, 200), note = m.querySelector('[name=note]').value.trim().slice(0, 500);
+    if (!t) return;
+    const data = {email:user.email || '', name:(user.displayName || '').slice(0, 120), title:t, note, at:serverTimestamp(), status:'pending'};
+    try { await setDoc(doc(db, 'approvals', user.uid), data); }
+    catch(err){ m.querySelector('.err').textContent = 'Anfrage konnte nicht gesendet werden: ' + (err.code || err.message); return; }
+    status('Anfrage gesendet ✓');
+    showPending({...data, at:null});
+  };
+}
+async function openRequests(){
+  let docs = [];
+  try { docs = (await getDocs(collection(db, 'approvals'))).docs; }
+  catch(e){ alert('Anfragen konnten nicht geladen werden: ' + (e.code || e.message)); return; }
+  const byAt = (a, b) => ((b.data().at && b.data().at.toMillis()) || 0) - ((a.data().at && a.data().at.toMillis()) || 0);
+  const pend = docs.filter(d => d.data().status === 'pending').sort(byAt), appr = docs.filter(d => d.data().status === 'approved').sort(byAt);
+  const used = docs.filter(d => d.data().status === 'used').length, rej = docs.filter(d => d.data().status === 'rejected').length;
+  const who = a => `<b>${esc(a.title)}</b><br><small>${esc(a.name || '')}${a.name ? ' · ' : ''}${esc(a.email || '')} · ${fmtDay(a.at)}</small>${a.note ? `<br><small style="white-space:pre-wrap">„${esc(a.note)}“</small>` : ''}`;
+  const m = openModal(`<h2>Familien-Anfragen</h2>
+    ${pend.length ? pend.map(d => `<div class="memrow"><div class="who">${who(d.data())}</div><button class="btn small primary" data-ok="${esc(d.id)}">Freigeben</button><button class="btn small" data-no="${esc(d.id)}">Ablehnen</button></div>`).join('') : '<p class="empty">Keine offenen Anfragen.</p>'}
+    ${appr.length ? `<h3>Freigegeben, noch nicht angelegt</h3>${appr.map(d => `<div class="memrow"><div class="who">${who(d.data())}</div><button class="btn small" data-no="${esc(d.id)}">Zurücknehmen</button></div>`).join('')}` : ''}
+    <p class="hint-s">Eine Freigabe erlaubt genau eine Familie. Bisher angelegt: ${used}, abgelehnt: ${rej}. Weitere Admins trägst du in der Firebase-Konsole in der Sammlung „admins“ ein.</p>
+    <div class="acts"><button type="button" class="btn" data-close>Schließen</button></div>`);
+  m.querySelector('[data-close]').onclick = closeModal;
+  const decide = (id, st) => updateDoc(doc(db, 'approvals', id), {status:st, decidedAt:serverTimestamp()})
+    .then(() => { status(st === 'approved' ? 'Freigegeben ✓' : 'Abgelehnt'); refreshRequests(); openRequests(); })
+    .catch(e => alert('Fehler: ' + (e.code || e.message)));
+  m.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => decide(b.dataset.ok, 'approved'));
+  m.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { if (confirm('Anfrage ablehnen bzw. Freigabe zurücknehmen?')) decide(b.dataset.no, 'rejected'); });
+}
+Cloud.openRequests = () => openRequests();
+
 Cloud.importFamily = data => {
   if (!confirm(`„${data.title || 'Stammbaum'}“ als neue gemeinsame Familie anlegen?\n\nDie Daten werden in eure geschützte Online-Datenbank übertragen.`)) return;
   createFamily(data);
@@ -220,6 +305,10 @@ function cleanSettings(st){
 const metaOf = () => ({title:String(S.title || 'Stammbaum').slice(0, 200), rootId:S.rootId || null, settings:cleanSettings(S.settings)});
 
 async function createFamily(src){
+  if (!isAdmin){
+    const a = await myApproval();
+    if (!a || a.status !== 'approved') return a && a.status === 'pending' ? showPending(a) : openRequest(a, src && src.title);
+  }
   closeModal(); status('Familie wird angelegt…');
   try {
     // Kennungen absichern (Datenbank erlaubt nur Buchstaben, Ziffern, _ und -)
@@ -229,7 +318,10 @@ async function createFamily(src){
     const photos = {}; Object.entries(src.photos || {}).forEach(([k, v]) => { if (ID_RE.test(k) && PHOTO_RE.test(v)) photos[k] = v; });
     const ref = doc(collection(db, 'trees'));
     const title = (src.title || 'Familie').slice(0, 200);
-    await setDoc(ref, {title, rootId:fix(src.rootId), settings:cleanSettings(src.settings), members:{[user.uid]:{...myEntry(), role:'owner'}}, memberIds:[user.uid], ownerIds:[user.uid], updatedAt:serverTimestamp(), updatedBy:user.uid});
+    const fb = writeBatch(db);
+    fb.set(ref, {title, rootId:fix(src.rootId), settings:cleanSettings(src.settings), members:{[user.uid]:{...myEntry(), role:'owner'}}, memberIds:[user.uid], ownerIds:[user.uid], updatedAt:serverTimestamp(), updatedBy:user.uid});
+    if (!isAdmin) fb.update(doc(db, 'approvals', user.uid), {status:'used', tree:ref.id});
+    await fb.commit();
     const ops = [];
     Object.entries(persons).forEach(([id, p]) => ops.push([doc(db, 'trees', ref.id, 'persons', id), personDoc(p), 1]));
     unions.forEach(u => ops.push([doc(db, 'trees', ref.id, 'unions', u.id), unionDoc(u), 1]));

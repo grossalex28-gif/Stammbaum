@@ -20,6 +20,8 @@ const person = (name) => ({name, gender:'m', birth:'01.01.1950', death:'', birth
 
 before(async () => {
   env = await initializeTestEnvironment({projectId:'demo-stammbaum', firestore:{rules:readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8'), host:'127.0.0.1', port:8080}});
+  // „owner“ ist Admin (in der echten Datenbank über die Firebase-Konsole eingetragen)
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'admins/owner'), {note:'Test'}));
 });
 after(async () => { await env.cleanup(); });
 
@@ -164,4 +166,45 @@ test('Mehrere Verwalter: gleichberechtigt, aber gegenseitig geschützt', async (
   await assertSucceeds(setDoc(doc(owner(), 'trees/t9'), {title:'X', rootId:null, settings:{}, members:{owner:{role:'owner', name:'O', email:'owner@example.com'}}, memberIds:['owner'], ownerIds:['owner']}));
   // jetzt einziger Verwalter: darf löschen
   await assertSucceeds(deleteDoc(doc(viewer(), T())));
+});
+
+test('Neue Familie nur mit Freigabe durch einen Admin', async () => {
+  const AP = 'approvals/ed', ap = {email:'ed@example.com', name:'Ed', title:'Familie Ed', note:'bitte freigeben', status:'pending'};
+  const tree = {title:'Familie Ed', rootId:null, settings:{}, members:{ed:{role:'owner', name:'Ed', email:'ed@example.com'}}, memberIds:['ed'], ownerIds:['ed']};
+  const create = (fs, id) => { const b = writeBatch(fs); b.set(doc(fs, 'trees/' + id), tree); b.update(doc(fs, AP), {status:'used', tree:id}); return b.commit(); };
+  // ohne Freigabe: verboten
+  await assertFails(setDoc(doc(editor(), 'trees/e1'), tree));
+  // Anfrage mit fremder E-Mail, schon freigegeben oder für jemand anderen: verboten
+  await assertFails(setDoc(doc(editor(), AP), {...ap, email:'owner@example.com', at:serverTimestamp()}));
+  await assertFails(setDoc(doc(editor(), AP), {...ap, status:'approved', at:serverTimestamp()}));
+  await assertFails(setDoc(doc(viewer(), AP), {...ap, at:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(editor(), AP), {...ap, at:serverTimestamp()}));
+  // selbst freigeben: verboten; andere sehen die Anfrage nicht
+  await assertFails(updateDoc(doc(editor(), AP), {status:'approved', decidedAt:serverTimestamp()}));
+  await assertFails(getDoc(doc(viewer(), AP)));
+  await assertFails(getDocs(collection(editor(), 'approvals')));
+  // Admin sieht offene Anfragen und gibt frei
+  const list = await assertSucceeds(getDocs(query(collection(owner(), 'approvals'), where('status', '==', 'pending'))));
+  assert.equal(list.size, 1);
+  await assertSucceeds(updateDoc(doc(owner(), AP), {status:'approved', decidedAt:serverTimestamp()}));
+  // Familie anlegen, ohne die Freigabe zu verbrauchen: verboten; Freigabe ohne Familie verbrauchen: verboten
+  await assertFails(setDoc(doc(editor(), 'trees/e1'), tree));
+  await assertFails(updateDoc(doc(editor(), AP), {status:'used', tree:'e1'}));
+  // Freigabe für eine Familie, in der jemand anderes Verwalter ist: verboten
+  const b0 = writeBatch(editor()); b0.set(doc(editor(), 'trees/e0'), {...tree, ownerIds:['ed', 'evil']}); b0.update(doc(editor(), AP), {status:'used', tree:'e0'});
+  await assertFails(b0.commit());
+  await assertSucceeds(create(editor(), 'e1'));
+  // zweite Familie mit derselben Freigabe: verboten
+  await assertFails(create(editor(), 'e2'));
+  await assertFails(setDoc(doc(editor(), 'trees/e2'), tree));
+  // neue Anfrage, Ablehnung
+  await assertSucceeds(setDoc(doc(editor(), AP), {...ap, title:'Zweite Familie', at:serverTimestamp()}));
+  await assertSucceeds(updateDoc(doc(owner(), AP), {status:'rejected', decidedAt:serverTimestamp()}));
+  await assertFails(create(editor(), 'e3'));
+  // Admin braucht keine Freigabe
+  await assertSucceeds(setDoc(doc(owner(), 'trees/o2'), {title:'Admin', rootId:null, settings:{}, members:{owner:{role:'owner', name:'O', email:'owner@example.com'}}, memberIds:['owner'], ownerIds:['owner']}));
+  // Admin-Liste: nur der eigene Eintrag lesbar, Schreiben nie
+  await assertFails(getDoc(doc(editor(), 'admins/owner')));
+  await assertSucceeds(getDoc(doc(owner(), 'admins/owner')));
+  await assertFails(setDoc(doc(editor(), 'admins/ed'), {note:'ich auch'}));
 });
