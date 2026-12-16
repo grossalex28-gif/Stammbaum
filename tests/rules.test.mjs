@@ -99,14 +99,24 @@ test('Rollen: Ansehen vs. Bearbeiten', async () => {
 });
 
 test('Verwalter verwaltet Rollen, Mitglieder können austreten', async () => {
-  await assertSucceeds(updateDoc(doc(owner(), 'trees/t1'), {'members.vi.role':'editor'}));
+  // ältere Familie ohne Verwalterliste: der Verwalter trägt sich ein, niemand sonst
+  await assertFails(updateDoc(doc(owner(), 'trees/t1'), {ownerIds:['owner', 'ed']}));
+  await assertFails(updateDoc(doc(editor(), 'trees/t1'), {ownerIds:['ed']}));
+  await assertSucceeds(updateDoc(doc(owner(), 'trees/t1'), {ownerIds:['owner']}));
+  // ohne Angabe, welches Mitglied geändert wird: verboten
+  await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.vi.role':'editor'}));
+  await assertSucceeds(updateDoc(doc(owner(), 'trees/t1'), {'members.vi.role':'editor', memberChange:'vi', ownerIds:['owner']}));
+  // Name oder E-Mail eines Mitglieds fälschen: verboten
+  await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.vi.email':'falsch@example.com', memberChange:'vi', ownerIds:['owner']}));
   await assertSucceeds(setDoc(doc(viewer(), 'trees/t1/persons/p4'), person('Jetzt erlaubt')));
-  await assertSucceeds(updateDoc(doc(owner(), 'trees/t1'), {'members.vi':deleteField(), memberIds:arrayRemove('vi')}));
+  await assertSucceeds(updateDoc(doc(owner(), 'trees/t1'), {'members.vi':deleteField(), memberIds:arrayRemove('vi'), memberChange:'vi', ownerIds:['owner']}));
   await assertFails(getDoc(doc(viewer(), 'trees/t1/persons/p1')));
   await assertSucceeds(updateDoc(doc(editor(), 'trees/t1'), {'members.ed':deleteField(), memberIds:arrayRemove('ed')}));
   await assertFails(getDoc(doc(editor(), 'trees/t1')));
-  // Verwalter kann sich nicht selbst entfernen
+  // einziger Verwalter kann sich nicht selbst entfernen
   await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.owner':deleteField(), memberIds:arrayRemove('owner')}));
+  await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.owner':deleteField(), memberIds:arrayRemove('owner'), memberChange:'owner', ownerIds:[]}));
+  await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.owner':deleteField(), memberIds:arrayRemove('owner'), memberChange:'owner', ownerIds:['owner']}));
   // abgelaufene Einladung
   await assertSucceeds(setDoc(doc(owner(), 'trees/t1/invites/expiredCode_xxxxxxxxxxxx'), {role:'editor', expires:Timestamp.fromMillis(Date.now() - 1000), createdBy:'owner'}));
   await assertFails(join(evil(), 'evil', 'editor', 'evil@example.com', 'expiredCode_xxxxxxxxxxxx'));
@@ -114,4 +124,44 @@ test('Verwalter verwaltet Rollen, Mitglieder können austreten', async () => {
   await assertSucceeds(join(editor(), 'ed', 'editor', 'ed@example.com', CODE_E));
   await assertFails(deleteDoc(doc(evil(), 'trees/t1')));
   await assertSucceeds(deleteDoc(doc(owner(), 'trees/t1/persons/p1')));
+});
+
+test('Mehrere Verwalter: gleichberechtigt, aber gegenseitig geschützt', async () => {
+  const T = () => 'trees/t1';
+  // Rolle und Verwalterliste müssen zusammenpassen
+  await assertFails(updateDoc(doc(owner(), T()), {'members.ed.role':'owner', memberChange:'ed', ownerIds:['owner']}));
+  await assertFails(updateDoc(doc(owner(), T()), {memberChange:'ed', ownerIds:['owner', 'ed']}));
+  await assertSucceeds(updateDoc(doc(owner(), T()), {'members.ed.role':'owner', memberChange:'ed', ownerIds:['owner', 'ed']}));
+  // Co-Verwalter darf einladen, Einladungscodes sehen und Rollen ändern
+  await assertSucceeds(setDoc(doc(editor(), T() + '/invites/coOwnerInviteCode_xxxx1'), {role:'viewer', expires:Timestamp.fromMillis(Date.now() + 864e5), createdBy:'ed'}));
+  await assertSucceeds(getDocs(collection(editor(), T() + '/joins')));
+  await assertSucceeds(join(viewer(), 'vi', 'viewer', 'vi@example.com', CODE_V));
+  await assertSucceeds(updateDoc(doc(editor(), T()), {'members.vi.role':'editor', memberChange:'vi', ownerIds:['owner', 'ed']}));
+  // Co-Verwalter kann den anderen Verwalter weder herabstufen noch entfernen
+  await assertFails(updateDoc(doc(editor(), T()), {'members.owner.role':'editor', memberChange:'owner', ownerIds:['ed']}));
+  await assertFails(updateDoc(doc(editor(), T()), {'members.owner':deleteField(), memberIds:arrayRemove('owner'), memberChange:'owner', ownerIds:['ed']}));
+  await assertFails(updateDoc(doc(editor(), T()), {ownerIds:['ed']}));
+  // jemanden in die Verwalterliste schmuggeln, ohne die Rolle zu ändern
+  await assertFails(updateDoc(doc(editor(), T()), {ownerIds:['owner', 'ed', 'vi']}));
+  // zwei Mitglieder in einem Schritt ändern: verboten
+  await assertFails(updateDoc(doc(owner(), T()), {'members.vi.role':'viewer', 'members.ed.role':'editor', memberChange:'vi', ownerIds:['owner']}));
+  // Bearbeiter (kein Verwalter) kann sich nicht selbst hochstufen
+  await assertFails(updateDoc(doc(viewer(), T()), {'members.vi.role':'owner', memberChange:'vi', ownerIds:['owner', 'ed', 'vi']}));
+  // Familie löschen geht nicht, solange es mehrere Verwalter gibt
+  await assertFails(deleteDoc(doc(owner(), T())));
+  await assertFails(deleteDoc(doc(editor(), T())));
+  // Co-Verwalter tritt selbst zurück
+  await assertSucceeds(updateDoc(doc(editor(), T()), {'members.ed.role':'editor', memberChange:'ed', ownerIds:['owner']}));
+  await assertFails(getDocs(collection(editor(), T() + '/invites')));
+  // einziger Verwalter kann nicht zurücktreten
+  await assertFails(updateDoc(doc(owner(), T()), {'members.owner.role':'editor', memberChange:'owner', ownerIds:[]}));
+  // Verwalter übergibt und verlässt die Familie
+  await assertSucceeds(updateDoc(doc(owner(), T()), {'members.vi.role':'owner', memberChange:'vi', ownerIds:['owner', 'vi']}));
+  await assertSucceeds(updateDoc(doc(owner(), T()), {'members.owner':deleteField(), memberIds:arrayRemove('owner'), memberChange:'owner', ownerIds:['vi']}));
+  await assertFails(getDoc(doc(owner(), T())));
+  // neue Familie mit fremdem Verwalter in der Liste: verboten
+  await assertFails(setDoc(doc(owner(), 'trees/t9'), {title:'X', rootId:null, settings:{}, members:{owner:{role:'owner', name:'O', email:'owner@example.com'}}, memberIds:['owner'], ownerIds:['owner', 'evil']}));
+  await assertSucceeds(setDoc(doc(owner(), 'trees/t9'), {title:'X', rootId:null, settings:{}, members:{owner:{role:'owner', name:'O', email:'owner@example.com'}}, memberIds:['owner'], ownerIds:['owner']}));
+  // jetzt einziger Verwalter: darf löschen
+  await assertSucceeds(deleteDoc(doc(viewer(), T())));
 });

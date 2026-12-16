@@ -229,7 +229,7 @@ async function createFamily(src){
     const photos = {}; Object.entries(src.photos || {}).forEach(([k, v]) => { if (ID_RE.test(k) && PHOTO_RE.test(v)) photos[k] = v; });
     const ref = doc(collection(db, 'trees'));
     const title = (src.title || 'Familie').slice(0, 200);
-    await setDoc(ref, {title, rootId:fix(src.rootId), settings:cleanSettings(src.settings), members:{[user.uid]:{...myEntry(), role:'owner'}}, memberIds:[user.uid], updatedAt:serverTimestamp(), updatedBy:user.uid});
+    await setDoc(ref, {title, rootId:fix(src.rootId), settings:cleanSettings(src.settings), members:{[user.uid]:{...myEntry(), role:'owner'}}, memberIds:[user.uid], ownerIds:[user.uid], updatedAt:serverTimestamp(), updatedBy:user.uid});
     const ops = [];
     Object.entries(persons).forEach(([id, p]) => ops.push([doc(db, 'trees', ref.id, 'persons', id), personDoc(p), 1]));
     unions.forEach(u => ops.push([doc(db, 'trees', ref.id, 'unions', u.id), unionDoc(u), 1]));
@@ -386,25 +386,44 @@ async function openMembers(){
   let invites = [];
   if (owner){ try { invites = (await getDocs(collection(db, 'trees', id, 'invites'))).docs.filter(d => d.data().expires.toMillis() > Date.now()); } catch(_){} }
   const mem = Object.entries(meta.members || {}).sort((a, b) => (a[1].role === 'owner' ? -1 : 0) - (b[1].role === 'owner' ? -1 : 0));
+  // Verwalter (ältere Familien haben noch keine Liste und genau einen Verwalter)
+  const owners = Array.isArray(meta.ownerIds) ? meta.ownerIds.slice() : mem.filter(([, e]) => e.role === 'owner').map(([u]) => u);
+  const solo = owners.length <= 1;
   const m = openModal(`<h2>Mitglieder von „${esc(meta.title || '')}“</h2>
     ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekanntes Konto')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}${e.name && e.email ? `<br><small>${esc(e.email)}</small>` : ''}</div>
-      ${owner && e.role !== 'owner' ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option></select><button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>` : `<small>${ROLE[e.role] || ''}</small>`}</div>`).join('')}
+      ${owner && e.role !== 'owner' ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option><option value="owner">Verwalter</option></select><button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>`
+        : `<small>${ROLE[e.role] || ''}</small>${e.role === 'owner' && u === user.uid && !solo ? '<button class="btn small" id="mbStep" title="Du bleibst Mitglied mit Bearbeitungsrecht">Zurücktreten</button>' : ''}`}</div>`).join('')}
+    ${owner ? `<p class="hint-s">${solo ? 'Du kannst Mitglieder zu <b>Verwaltern</b> machen. Sie haben dann dieselben Rechte wie du: einladen, Rollen ändern, Mitglieder entfernen.' : 'Alle Verwalter sind gleichberechtigt. Ein Verwalter kann einen anderen nicht herabstufen oder entfernen, nur selbst zurücktreten. Löschen lässt sich die Familie erst, wenn nur noch ein Verwalter übrig ist.'}</p>` : ''}
     ${owner ? `<h3>Jemanden einladen</h3>
       <p class="hint-s">Erstelle einen Einladungslink und schicke ihn z. B. per WhatsApp oder E-Mail. Wer ihn öffnet, meldet sich an und ist dann Mitglied. Der Link gilt 14 Tage.</p>
-      <div class="linkbox"><select id="ivRole"><option value="editor">darf bearbeiten</option><option value="viewer">darf nur ansehen</option></select><button class="btn primary" id="ivNew">Link erstellen</button></div>
+      <div class="linkbox"><select id="ivRole" style="width:auto"><option value="editor">darf bearbeiten</option><option value="viewer">darf nur ansehen</option></select><button class="btn primary" id="ivNew">Link erstellen</button></div>
       <div id="ivOut"></div>
       ${invites.length ? `<h3>Offene Einladungen</h3>${invites.map(d => `<div class="memrow"><div class="who">${ROLE[d.data().role]}<br><small>gültig bis ${d.data().expires.toDate().toLocaleDateString('de-DE')}</small></div><button class="btn small" data-revoke="${esc(d.id)}">Widerrufen</button></div>`).join('')}` : ''}`
       : '<p class="hint-s">Neue Mitglieder kann nur der Verwalter der Familie einladen.</p>'}
-    <div class="acts">${owner ? '<button type="button" class="btn danger left" id="mbDel">Familie löschen</button>' : '<button type="button" class="btn danger left" id="mbLeave">Familie verlassen</button>'}<button type="button" class="btn" data-close>Schließen</button></div>`);
+    <div class="acts">${owner && solo ? '<button type="button" class="btn danger left" id="mbDel">Familie löschen</button>' : '<button type="button" class="btn danger left" id="mbLeave">Familie verlassen</button>'}<button type="button" class="btn" data-close>Schließen</button></div>`);
   m.querySelector('[data-close]').onclick = closeModal;
   const tref = doc(db, 'trees', id);
   // alter Einladungscode im Familien-Dokument (frühere Version) entfernen
   if (owner && meta.joinCode) updateDoc(tref, {joinCode:deleteField()}).catch(() => {});
-  m.querySelectorAll('[data-role]').forEach(s => s.onchange = () => updateDoc(tref, {[`members.${s.dataset.role}.role`]:s.value}).then(() => status('Rolle geändert ✓')).catch(e => alert('Fehler: ' + (e.code || e.message))));
+  // ältere Familie: Verwalterliste einmalig anlegen
+  if (owner && !Array.isArray(meta.ownerIds)) updateDoc(tref, {ownerIds:[user.uid]}).catch(() => {});
+  const fail = e => { alert('Fehler: ' + (e.code || e.message)); openMembers(); };
+  // jede Änderung betrifft genau ein Mitglied (memberChange) und hält die Verwalterliste aktuell
+  const change = (u, fields, isOwner) => updateDoc(tref, {...fields, memberChange:u, ownerIds:isOwner ? [...new Set([...owners, u])] : owners.filter(x => x !== u)});
+  m.querySelectorAll('[data-role]').forEach(s => s.onchange = () => {
+    const u = s.dataset.role, e = meta.members[u];
+    if (s.value === 'owner' && !confirm(`${e.name || e.email} zum Verwalter machen?\n\nVerwalter haben dieselben Rechte wie du und können danach nur selbst zurücktreten, du kannst sie nicht mehr herabstufen oder entfernen.`)){ s.value = e.role; return; }
+    change(u, {[`members.${u}.role`]:s.value}, s.value === 'owner').then(() => { status('Rolle geändert ✓'); if (s.value === 'owner') openMembers(); }).catch(fail);
+  });
+  const st = m.querySelector('#mbStep');
+  if (st) st.onclick = () => {
+    if (!confirm('Als Verwalter zurücktreten? Du bleibst Mitglied und darfst weiter bearbeiten, kannst aber niemanden mehr einladen oder verwalten.')) return;
+    change(user.uid, {[`members.${user.uid}.role`]:'editor'}, false).then(() => { status('Zurückgetreten ✓'); closeModal(); }).catch(fail);
+  };
   m.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => {
     const e = meta.members[b.dataset.kick];
     if (!confirm(`${e.name || e.email} aus der Familie entfernen?`)) return;
-    await updateDoc(tref, {[`members.${b.dataset.kick}`]:deleteField(), memberIds:arrayRemove(b.dataset.kick)}).catch(err => alert('Fehler: ' + (err.code || err.message)));
+    await change(b.dataset.kick, {[`members.${b.dataset.kick}`]:deleteField(), memberIds:arrayRemove(b.dataset.kick)}, false).catch(err => alert('Fehler: ' + (err.code || err.message)));
     openMembers();
   });
   m.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => { await deleteDoc(doc(db, 'trees', id, 'invites', b.dataset.revoke)); openMembers(); });
@@ -419,11 +438,13 @@ async function openMembers(){
       m.querySelector('#ivCopy').onclick = () => { navigator.clipboard ? navigator.clipboard.writeText(link).then(() => status('Link kopiert ✓')) : (inp.select(), document.execCommand('copy')); };
       const sh = m.querySelector('#ivShare'); if (sh) sh.onclick = () => navigator.share({title:'Einladung zum Familienstammbaum', text:`Einladung zum Stammbaum „${meta.title}“`, url:link}).catch(() => {});
     };
-    m.querySelector('#mbDel').onclick = () => deleteFamily(id);
-  } else m.querySelector('#mbLeave').onclick = async () => {
+    if (solo) m.querySelector('#mbDel').onclick = () => deleteFamily(id);
+  }
+  if (m.querySelector('#mbLeave')) m.querySelector('#mbLeave').onclick = async () => {
     if (!confirm('Diese Familie verlassen? Du siehst sie danach nicht mehr, bis dich jemand erneut einlädt.')) return;
     closeModal(); closeTree();
-    await updateDoc(tref, {[`members.${user.uid}`]:deleteField(), memberIds:arrayRemove(user.uid)}).catch(e => alert('Fehler: ' + (e.code || e.message)));
+    const fields = {[`members.${user.uid}`]:deleteField(), memberIds:arrayRemove(user.uid)};
+    await (owner ? change(user.uid, fields, false) : updateDoc(tref, fields)).catch(e => alert('Fehler: ' + (e.code || e.message)));
     localStorage.removeItem('fs_last_' + user.uid); openFamilies(true);
   };
 }

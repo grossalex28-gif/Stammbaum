@@ -36,6 +36,7 @@ service cloud.firestore {
         && request.resource.data.members[request.auth.uid].role == 'owner'
         && memberEntryOk(request.resource.data.members[request.auth.uid])
         && request.resource.data.members[request.auth.uid].email == request.auth.token.email
+        && request.resource.data.get('ownerIds', [request.auth.uid]) == [request.auth.uid]
         && metaOk(request.resource.data);
 
       allow update: if signedIn() && (
@@ -44,19 +45,50 @@ service cloud.firestore {
           && resource.data.members[request.auth.uid].role in ['owner', 'editor']
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy'])
           && metaOk(request.resource.data))
-        // Verwalter: darf zusätzlich Mitglieder und Rollen ändern, bleibt aber selbst Verwalter
-        || (request.auth.uid in resource.data.memberIds
-          && resource.data.members[request.auth.uid].role == 'owner'
-          && request.resource.data.members[request.auth.uid].role == 'owner'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy', 'members', 'memberIds', 'joinCode'])
-          && !('joinCode' in request.resource.data && request.resource.data.joinCode != resource.data.get('joinCode', null))
-          && consistent(request.resource.data)
-          && metaOk(request.resource.data))
+        // Verwalter: Mitglieder und Rollen verwalten (auch weitere Verwalter ernennen)
+        || ownerUpdate()
         // Beitritt mit gültigem Einladungscode
         || joinWithInvite()
-        // Mitglied verlässt die Familie (Verwalter kann nicht austreten, nur löschen)
+        // Mitglied verlässt die Familie (Verwalter treten über ownerUpdate zurück)
         || leave()
       );
+
+      // Mehrere Verwalter sind gleichberechtigt, aber keiner kann einen anderen herabstufen oder entfernen.
+      // ownerIds listet die Verwalter; ältere Familien ohne die Liste haben genau einen Verwalter.
+      // Je Schreibvorgang ändert sich höchstens ein Mitglied, dessen ID in memberChange steht.
+      function ownerUpdate() {
+        let r = resource.data;
+        let d = request.resource.data;
+        let me = request.auth.uid;
+        let ks = d.members.diff(r.members).affectedKeys();
+        let oldOwners = r.get('ownerIds', [me]).toSet();
+        return me in r.memberIds
+          && r.members[me].role == 'owner'
+          && d.diff(r).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy', 'members', 'memberIds', 'joinCode', 'ownerIds', 'memberChange'])
+          && !('joinCode' in d && d.joinCode != r.get('joinCode', null))
+          && consistent(d)
+          && metaOk(d)
+          && d.ownerIds is list && d.ownerIds.size() >= 1 && d.ownerIds.size() <= 20
+          && d.memberIds.toSet().hasAll(d.ownerIds)
+          && ((ks.size() == 0 && d.ownerIds.toSet() == oldOwners)
+            || (ks.size() > 0 && memberChangeOk(d.get('memberChange', ''), ks, oldOwners)));
+      }
+      function memberChangeOk(k, ks, oldOwners) {
+        let r = resource.data;
+        let d = request.resource.data;
+        let newOwners = d.ownerIds.toSet();
+        return k is string && k != '' && ks.hasOnly([k])
+          && k in r.members
+          // andere Verwalter bleiben unangetastet, nur sich selbst darf man zurückstufen oder entfernen
+          && (k == request.auth.uid || !(k in oldOwners))
+          && newOwners.difference([k].toSet()) == oldOwners.difference([k].toSet())
+          && ((k in d.members
+                && memberEntryOk(d.members[k])
+                && d.members[k].get('name', '') == r.members[k].get('name', '')
+                && d.members[k].get('email', '') == r.members[k].get('email', '')
+                && (d.members[k].role == 'owner') == (k in newOwners))
+            || (!(k in d.members) && !(k in newOwners)));
+      }
 
       // Beitritt: im selben Schreibvorgang wird joins/{uid} mit dem Einladungscode angelegt.
       // So steht der Code nie im Familien-Dokument, das alle Mitglieder lesen können.
@@ -87,8 +119,10 @@ service cloud.firestore {
           && !(uid in d.members) && consistent(d);
       }
 
+      // Löschen nur, wenn man der einzige Verwalter ist (Co-Verwalter müssen vorher zurücktreten)
       allow delete: if signedIn() && request.auth.uid in resource.data.memberIds
-        && resource.data.members[request.auth.uid].role == 'owner';
+        && resource.data.members[request.auth.uid].role == 'owner'
+        && resource.data.get('ownerIds', [request.auth.uid]).size() == 1;
 
       match /persons/{p} {
         allow read: if isMember();
