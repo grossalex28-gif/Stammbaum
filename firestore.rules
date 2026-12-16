@@ -79,10 +79,10 @@ service cloud.firestore {
         && metaOk(request.resource.data)
         // nur Admins oder mit einer Freigabe, die dabei verbraucht wird
         && (isAdmin() || approvalUsedFor(t));
-      function approvalUsedFor(t) {
+      function approvalUsedFor(treeId) {
         let a = /databases/$(db)/documents/approvals/$(request.auth.uid);
         return get(a).data.status == 'approved'
-          && getAfter(a).data.status == 'used' && getAfter(a).data.tree == t;
+          && getAfter(a).data.status == 'used' && getAfter(a).data.tree == treeId;
       }
 
       allow update: if signedIn() && (

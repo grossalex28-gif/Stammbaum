@@ -16,4 +16,10 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm install --no-audit --no-fund
-      - run: npm run test:rules
+      # Ausgabe zusätzlich als Hinweise (::error::), damit fehlgeschlagene Tests auch ohne Anmeldung lesbar sind
+      - run: |
+          set -o pipefail
+          npm run test:rules 2>&1 | tee rules-test.log || {
+            grep -nE 'not ok|Error|expected|assert|at .*rules.test.mjs' rules-test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          }
