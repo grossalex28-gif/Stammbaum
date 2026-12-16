@@ -483,9 +483,9 @@ async function openMembers(){
   const solo = owners.length <= 1;
   const m = openModal(`<h2>Mitglieder von „${esc(meta.title || '')}“</h2>
     ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekanntes Konto')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}${e.name && e.email ? `<br><small>${esc(e.email)}</small>` : ''}</div>
-      ${owner && e.role !== 'owner' ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option><option value="owner">Verwalter</option></select><button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>`
+      ${owner && (e.role !== 'owner' || (isAdmin && u !== user.uid)) ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option><option value="owner"${e.role === 'owner' ? ' selected' : ''}>Verwalter</option></select>${e.role !== 'owner' ? `<button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>` : ''}`
         : `<small>${ROLE[e.role] || ''}</small>${e.role === 'owner' && u === user.uid && !solo ? '<button class="btn small" id="mbStep" title="Du bleibst Mitglied mit Bearbeitungsrecht">Zurücktreten</button>' : ''}`}</div>`).join('')}
-    ${owner ? `<p class="hint-s">${solo ? 'Du kannst Mitglieder zu <b>Verwaltern</b> machen. Sie haben dann dieselben Rechte wie du: einladen, Rollen ändern, Mitglieder entfernen.' : 'Alle Verwalter sind gleichberechtigt. Ein Verwalter kann einen anderen nicht herabstufen oder entfernen, nur selbst zurücktreten. Löschen lässt sich die Familie erst, wenn nur noch ein Verwalter übrig ist.'}</p>` : ''}
+    ${owner ? `<p class="hint-s">${solo ? 'Du kannst Mitglieder zu <b>Verwaltern</b> machen. Sie haben dann dieselben Rechte wie du: einladen, Rollen ändern, Mitglieder entfernen.' : 'Alle Verwalter sind gleichberechtigt. Ein Verwalter kann einen anderen nicht herabstufen oder entfernen, nur selbst zurücktreten. Löschen lässt sich die Familie erst, wenn nur noch ein Verwalter übrig ist.'}${isAdmin && !solo ? ' Als Betreiber der App kannst du anderen Verwaltern die Rolle entziehen.' : ''}</p>` : ''}
     ${owner ? `<h3>Jemanden einladen</h3>
       <p class="hint-s">Erstelle einen Einladungslink und schicke ihn z. B. per WhatsApp oder E-Mail. Wer ihn öffnet, meldet sich an und ist dann Mitglied. Der Link gilt 14 Tage.</p>
       <div class="linkbox"><select id="ivRole" style="width:auto"><option value="editor">darf bearbeiten</option><option value="viewer">darf nur ansehen</option></select><button class="btn primary" id="ivNew">Link erstellen</button></div>
@@ -504,8 +504,9 @@ async function openMembers(){
   const change = (u, fields, isOwner) => updateDoc(tref, {...fields, memberChange:u, ownerIds:isOwner ? [...new Set([...owners, u])] : owners.filter(x => x !== u)});
   m.querySelectorAll('[data-role]').forEach(s => s.onchange = () => {
     const u = s.dataset.role, e = meta.members[u];
-    if (s.value === 'owner' && !confirm(`${e.name || e.email} zum Verwalter machen?\n\nVerwalter haben dieselben Rechte wie du und können danach nur selbst zurücktreten, du kannst sie nicht mehr herabstufen oder entfernen.`)){ s.value = e.role; return; }
-    change(u, {[`members.${u}.role`]:s.value}, s.value === 'owner').then(() => { status('Rolle geändert ✓'); if (s.value === 'owner') openMembers(); }).catch(fail);
+    if (e.role === 'owner' && s.value !== 'owner' && !confirm(`${e.name || e.email} die Verwalterrolle entziehen?\n\nDas darfst nur du als Betreiber der App. Die Person bleibt Mitglied mit der gewählten Rolle.`)){ s.value = 'owner'; return; }
+    if (s.value === 'owner' && e.role !== 'owner' && !confirm(`${e.name || e.email} zum Verwalter machen?\n\nVerwalter haben dieselben Rechte wie du und können danach nur selbst zurücktreten, du kannst sie nicht mehr herabstufen oder entfernen.`)){ s.value = e.role; return; }
+    change(u, {[`members.${u}.role`]:s.value}, s.value === 'owner').then(() => { status('Rolle geändert ✓'); if (s.value === 'owner' || e.role === 'owner') openMembers(); }).catch(fail);
   });
   const st = m.querySelector('#mbStep');
   if (st) st.onclick = () => {

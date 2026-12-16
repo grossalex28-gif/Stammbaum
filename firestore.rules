@@ -125,8 +125,10 @@ service cloud.firestore {
         let newOwners = d.ownerIds.toSet();
         return k is string && k != '' && ks.hasOnly([k])
           && k in r.members
-          // andere Verwalter bleiben unangetastet, nur sich selbst darf man zurückstufen oder entfernen
-          && (k == request.auth.uid || !(k in oldOwners))
+          // andere Verwalter bleiben unangetastet, nur sich selbst darf man zurückstufen oder entfernen.
+          // Ausnahme: ein App-Admin darf anderen Verwaltern die Rolle entziehen (nicht direkt entfernen).
+          && (k == request.auth.uid || !(k in oldOwners)
+            || (isAdmin() && k in d.members && d.members[k].role in ['editor', 'viewer']))
           && newOwners.difference([k].toSet()) == oldOwners.difference([k].toSet())
           && ((k in d.members
                 && memberEntryOk(d.members[k])

@@ -143,6 +143,15 @@ test('Mehrere Verwalter: gleichberechtigt, aber gegenseitig geschützt', async (
   await assertFails(updateDoc(doc(editor(), T()), {'members.owner.role':'editor', memberChange:'owner', ownerIds:['ed']}));
   await assertFails(updateDoc(doc(editor(), T()), {'members.owner':deleteField(), memberIds:arrayRemove('owner'), memberChange:'owner', ownerIds:['ed']}));
   await assertFails(updateDoc(doc(editor(), T()), {ownerIds:['ed']}));
+  // App-Admin („owner“ ist in admins eingetragen) darf einem anderen Verwalter die Rolle entziehen …
+  await assertFails(updateDoc(doc(owner(), T()), {'members.ed':deleteField(), memberIds:arrayRemove('ed'), memberChange:'ed', ownerIds:['owner']}));
+  await assertFails(updateDoc(doc(owner(), T()), {'members.ed.role':'editor', memberChange:'ed', ownerIds:['owner', 'ed']}));
+  await assertSucceeds(updateDoc(doc(owner(), T()), {'members.ed.role':'editor', memberChange:'ed', ownerIds:['owner']}));
+  await assertSucceeds(updateDoc(doc(owner(), T()), {'members.ed.role':'owner', memberChange:'ed', ownerIds:['owner', 'ed']}));
+  // … ein Admin ohne Verwalterrolle in dieser Familie aber nicht
+  await env.withSecurityRulesDisabled(c => setDoc(doc(c.firestore(), 'admins/vi'), {note:'Test'}));
+  await assertFails(updateDoc(doc(viewer(), T()), {'members.ed.role':'editor', memberChange:'ed', ownerIds:['owner']}));
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(), 'admins/vi')));
   // jemanden in die Verwalterliste schmuggeln, ohne die Rolle zu ändern
   await assertFails(updateDoc(doc(editor(), T()), {ownerIds:['owner', 'ed', 'vi']}));
   // zwei Mitglieder in einem Schritt ändern: verboten
