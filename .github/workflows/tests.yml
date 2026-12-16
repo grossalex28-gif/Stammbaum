@@ -20,6 +20,6 @@ jobs:
       - run: |
           set -o pipefail
           npm run test:rules 2>&1 | tee rules-test.log || {
-            grep -nE 'not ok|Error|expected|assert|at .*rules.test.mjs' rules-test.log | head -40 | while IFS= read -r l; do echo "::error::$l"; done
+            grep -n -A45 '^not ok' rules-test.log | head -60 | while IFS= read -r l; do echo "::error::$l"; done
             exit 1
           }
