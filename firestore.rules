@@ -99,7 +99,8 @@ service cloud.firestore {
         allow read: if isMember();
         allow delete: if canEdit();
         allow create, update: if canEdit() && validId(u)
-          && request.resource.data.keys().hasOnly(['partners', 'children', 'type', 'married'])
+          && request.resource.data.keys().hasOnly(['partners', 'children', 'type', 'married', 'color'])
+          && (!('color' in request.resource.data) || (request.resource.data.color is string && request.resource.data.color.matches('^(#[0-9a-fA-F]{6})?$')))
           && request.resource.data.partners is list && request.resource.data.partners.size() <= 2
           && request.resource.data.children is list && request.resource.data.children.size() <= 60
           && shortStr(request.resource.data.type, 20) && shortStr(request.resource.data.married, 60);

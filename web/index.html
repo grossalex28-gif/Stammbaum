@@ -12,7 +12,7 @@ html,body{margin:0;height:100%;font-family:system-ui,-apple-system,"Segoe UI",Ro
 button,input,select,textarea{font:inherit;color:inherit}
 body{overflow:hidden;overscroll-behavior:none}
 #app{display:grid;grid-template-rows:auto minmax(0,1fr);grid-template-columns:1fr 360px;height:100vh;height:100dvh;position:fixed;inset:0;width:100%}
-header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:8px 12px;padding-top:max(8px, env(safe-area-inset-top));padding-left:max(12px, env(safe-area-inset-left));position:relative;min-height:48px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;z-index:2}
+header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:8px 12px;padding-top:max(8px, env(safe-area-inset-top));padding-left:max(12px, env(safe-area-inset-left));position:relative;min-height:48px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap;z-index:20}
 .brand{width:30px;height:30px;flex:none}
 #title{font-size:17px;font-weight:650;border:1px solid transparent;background:transparent;padding:5px 7px;border-radius:7px;width:220px}
 #title:hover,#title:focus{border-color:var(--line);outline:none;background:#fff}
@@ -98,15 +98,45 @@ body.readonly #bUndo,body.readonly #bRedo{display:none}
 .qa:hover{background:#b8742b;scale:1.12}
 .qa-top{top:-15px;left:50%;margin-left:-13px}.qa-bottom{bottom:-15px;left:50%;margin-left:-13px}
 .qa-right{right:-15px;top:50%;margin-top:-13px}.qa-left{left:-15px;top:50%;margin-top:-13px}
-.fab{position:absolute;left:12px;bottom:12px;display:none;gap:8px;z-index:4}
-.fab .btn{box-shadow:0 3px 12px rgba(0,0,0,.18);padding:9px 14px;font-size:14px}
-.zoom{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:6px}
+.zoom{position:absolute;right:14px;bottom:max(14px, env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
 .zoom button{width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:#fff;cursor:pointer;font-size:18px;box-shadow:0 2px 6px rgba(0,0,0,.06)}
 .zoom button:hover{background:#f8f2e9}
-.fab~.zoom{bottom:max(14px, env(safe-area-inset-bottom))}
+/* Menüs in der Kopfleiste (fest positioniert, damit sie auf dem Handy nicht abgeschnitten werden) */
+.menu{position:relative}
+.menu .car{font-size:10px;opacity:.7;margin-left:2px}
+.menu [data-menu][aria-expanded=true]{background:#f3eadd;border-color:#d6c8b4}
+.menu .btn.primary[aria-expanded=true]{background:#684b2f}
+.pop{position:fixed;z-index:40;min-width:230px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 34px rgba(40,30,20,.18);padding:6px;animation:fade .12s}
+.pop button{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;background:none;text-align:left;padding:8px 11px;border-radius:8px;cursor:pointer;font-size:14px;line-height:1.25}
+.pop button small{color:var(--muted);font-size:11.5px;margin-top:1px}
+.pop button:hover,.pop button:focus-visible{background:#f6efe5;outline:none}
+.pop button:disabled{opacity:.4;cursor:default;background:none}
+.pop hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+.pop button[hidden],.selbar[hidden]{display:none}
+.selbar .sm{display:none}
+/* Auswahl-Leiste oben auf der Fläche */
+.selbar{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:2px;background:rgba(255,253,249,.97);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgba(40,30,20,.14);padding:4px;z-index:4;max-width:calc(100% - 20px);animation:fade .15s}
+.selbar button{border:0;background:none;border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13.5px;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.selbar button:hover{background:#f6efe5}
+.selbar .sb-name{font-weight:650;max-width:220px;overflow:hidden}
+.selbar .sb-name span{overflow:hidden;text-overflow:ellipsis}
+.selbar .sb-name small{font-weight:400;color:var(--muted)}
+.selbar .sb-name + button{border-left:1px solid var(--line);border-radius:0 8px 8px 0}
+.selbar .mini{width:22px;height:22px;border-radius:4px;object-fit:cover;display:inline-flex;align-items:center;justify-content:center;color:#fff;font-size:10px;flex:none}
+.colrow{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-top:8px}
+.cpick{display:inline-flex !important;align-items:center;gap:7px;margin:0 !important;color:var(--ink) !important;font-size:13.5px !important;cursor:pointer}
+input[type=color]{width:32px;height:26px;padding:0 2px;border:1px solid var(--line);border-radius:6px;background:#fff;cursor:pointer;flex:none}
+.kh{display:flex;align-items:center;gap:6px}.kh span{flex:1;min-width:0}
+.kh input[type=color]{width:26px;height:20px}
+.modal h3.mh{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:16px 0 4px;font-weight:650}
+.keys{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
+.keys td{padding:5px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.keys td:first-child{white-space:nowrap;color:var(--accent);font-weight:600;padding-right:14px}
+kbd{font:inherit;font-size:12px;background:#fff;border:1px solid #d6c8b4;border-bottom-width:2px;border-radius:5px;padding:0 5px}
 .hint{position:absolute;left:14px;bottom:12px;font-size:12px;color:var(--muted);background:rgba(255,253,249,.85);padding:6px 10px;border-radius:8px;border:1px solid var(--line);max-width:calc(100% - 90px)}
 #status{position:absolute;left:14px;top:12px;font-size:12px;color:var(--muted);background:rgba(255,253,249,.85);padding:4px 9px;border-radius:7px;opacity:0;transition:opacity .4s}
 #status.show{opacity:1}#status.warn{color:var(--danger);opacity:1}
+#stage:has(.selbar:not([hidden])) #status{top:62px}
 aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:16px 18px 30px}
 aside h2{font-size:19px;margin:6px 0 2px}
 aside h3{font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:22px 0 8px;font-weight:650}
@@ -176,8 +206,7 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
 .cropbox{width:auto;max-width:100%}
 .cropview{margin:12px auto 0;border-radius:10px;overflow:hidden;touch-action:none;cursor:move;box-shadow:0 0 0 1px var(--line);background:#eee}
 .cropview canvas{display:block}
-@media (max-width:820px),(pointer:coarse){.fab{display:flex}}
-@media (max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) 40%}aside{min-height:0}header{grid-column:1;flex-wrap:nowrap;overflow-x:auto;padding:6px 8px;-webkit-overflow-scrolling:touch}header>*{order:2;flex:none}header .brand,#title{order:0}#bShare{order:1}header .btn{padding:6px 9px;font-size:13px}#search{width:140px;flex:none}.sep,.grow{display:none}aside{border-left:none;border-top:1px solid var(--line)}#title{width:150px}.hint{display:none}}
+@media (max-width:820px){#app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) 40%}aside{min-height:0}header{grid-column:1;flex-wrap:nowrap;overflow-x:auto;padding:6px 8px;-webkit-overflow-scrolling:touch}header>*{order:2;flex:none}header .brand,#title{order:0}#mShare{order:1}header .btn{padding:6px 9px;font-size:13px}#search{width:130px;flex:none}.sep,.grow{display:none}aside{border-left:none;border-top:1px solid var(--line)}#title{width:140px}.hint{display:none}.selbar .lg{display:none}.selbar .sm{display:inline}.selbar button{padding:7px 11px;font-size:15px}.selbar .sb-name{max-width:150px;font-size:13.5px}}
 @media print{
   html,body{background:#fff;height:auto}
   #app,#modalRoot{display:none!important}
@@ -194,28 +223,43 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
     <svg class="brand" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="12" r="10" fill="#8aa86b"/><circle cx="10" cy="15" r="6" fill="#7a9a5c"/><circle cx="22" cy="15" r="6" fill="#7a9a5c"/><rect x="14.5" y="17" width="3" height="12" rx="1" fill="#7a5a3a"/></svg>
     <input id="title" type="text" value="Mein Stammbaum" title="Titel des Stammbaums">
     <div class="sep"></div>
-    <button class="btn" id="bNew" title="Neuen Stammbaum beginnen">Neu</button>
-    <button class="btn" id="bTpl" title="Ganze Struktur als leere Platzhalter anlegen">Vorlage…</button>
-    <button class="btn" id="bPhotos" title="Viele Fotos auf einmal auf die Platzhalter verteilen">Fotos…</button>
-    <button class="btn" id="bOpen" title="Gespeicherte Datei (.json oder .html) öffnen">Öffnen…</button>
-    <button class="btn" id="bSave" title="Daten als .json-Datei sichern">Speichern</button>
-    <button class="btn primary" id="bShare" title="App + Daten als eine HTML-Datei herunterladen – zum Weitergeben">⤴ Teilen</button>
-    <button class="btn" id="bPrint" title="PDF für A4 bis A0 erstellen oder drucken">PDF…</button>
-    <button class="btn" id="bPng" title="Als Bild exportieren">Bild</button>
+    <div class="menu" id="mFile"><button class="btn" data-menu aria-haspopup="menu" aria-expanded="false" title="Neu, Öffnen, Sichern, Vorlagen">Datei <span class="car">▾</span></button>
+      <div class="pop" role="menu" hidden>
+        <button role="menuitem" id="bNew">Neuer Stammbaum…</button>
+        <button role="menuitem" id="bOpen">Öffnen… <small>.json oder .html</small></button>
+        <button role="menuitem" id="bSaved">Gespeicherte Stände…</button>
+        <button role="menuitem" id="bSave">Sicherung speichern <small>.json</small></button>
+        <hr>
+        <button role="menuitem" id="bTpl">Vorlage einfügen… <small>leere Platzhalter</small></button>
+        <button role="menuitem" id="bPhotos">Fotos verteilen… <small>viele auf einmal</small></button>
+      </div></div>
     <div class="sep"></div>
     <button class="btn icon" id="bUndo" title="Rückgängig (Strg+Z)">↶</button>
     <button class="btn icon" id="bRedo" title="Wiederholen (Strg+Y)">↷</button>
-    <button class="btn" id="bTidy" title="Behält deine Anordnung und Gruppen bei, gleicht Abstände an und verhindert Überschneidungen">Aufräumen</button>
-    <button class="btn" id="bReset" title="Alle manuellen Verschiebungen verwerfen und komplett automatisch anordnen">Neu anordnen</button>
+    <div class="menu" id="mArr"><button class="btn" data-menu aria-haspopup="menu" aria-expanded="false" title="Baum anordnen und Linien entwirren">Anordnen <span class="car">▾</span></button>
+      <div class="pop" role="menu" hidden>
+        <button role="menuitem" id="bTidy">Aufräumen <small>behält deine Anordnung, entwirrt Linien</small></button>
+        <button role="menuitem" id="bReset">Neu anordnen <small>alles automatisch, wenigste Kreuzungen</small></button>
+        <hr>
+        <button role="menuitem" id="bFit">Alles anzeigen <small>Taste 0</small></button>
+        <button role="menuitem" id="bRoot">Zur Wurzelperson</button>
+      </div></div>
     <div class="grow"></div>
+    <input id="search" type="search" list="names" placeholder="Person suchen…" autocomplete="off" title="Person suchen (Strg+F)"><datalist id="names"></datalist>
+    <div class="menu" id="mShare"><button class="btn primary" data-menu aria-haspopup="menu" aria-expanded="false" title="Weitergeben, PDF und Bild">⤴ Teilen <span class="car">▾</span></button>
+      <div class="pop right" role="menu" hidden>
+        <button role="menuitem" id="bShare">Als HTML-Datei teilen <small>App + Daten in einer Datei</small></button>
+        <button role="menuitem" id="bPrint">PDF / Drucken… <small>A4 bis A0</small></button>
+        <button role="menuitem" id="bPng">Als Bild <small>PNG</small></button>
+      </div></div>
     <button class="btn" id="bAccount" hidden title="Konto, Familien und Mitglieder">☁ Konto</button>
-    <input id="search" type="text" list="names" placeholder="Person suchen…" autocomplete="off"><datalist id="names"></datalist>
+    <button class="btn icon" id="bHelp" title="Hilfe und Tastenkürzel (?)">?</button>
   </header>
   <main id="stage">
     <div id="world"><svg id="lines" xmlns="http://www.w3.org/2000/svg"></svg></div>
     <div id="status"></div>
-    <div class="hint" id="hint">Ziehen = Ansicht bewegen · Person anklicken = auswählen, <b>nur Ausgewählte lassen sich verschieben</b> · <b>Doppelklick + halten</b> auf leerer Fläche = mehrere markieren · Mausrad = Zoom<button class="x" id="hintX" title="Hinweis ausblenden">×</button></div>
-    <div class="fab"><button class="btn primary" id="fShare">⤴ Teilen</button><button class="btn" id="fPdf">PDF</button></div>
+    <div class="selbar" id="selbar" hidden></div>
+    <div class="hint" id="hint">Ziehen = Ansicht bewegen · Person antippen = auswählen, dann ziehen = verschieben · <a href="#" id="hintHelp">Alle Tipps &amp; Tastenkürzel</a><button class="x" id="hintX" title="Hinweis ausblenden">×</button></div>
     <div class="zoom"><button id="zIn" title="Vergrößern (+)">+</button><button class="zl" id="zLvl" title="Auf 100 % setzen">100 %</button><button id="zOut" title="Verkleinern (−)">−</button><button id="zFit" title="Alles einpassen (0)">⤢</button></div>
   </main>
   <aside id="panel"></aside>
@@ -245,8 +289,12 @@ const REL = {
 const GENDER = {'':'Unbekannt', m:'Männlich', f:'Weiblich', d:'Divers'};
 const GCOL = {'':'#a0958a', m:'#4f7cac', f:'#c0607a', d:'#8a6bb5'};
 const UCOL = ['#b0763c','#3f7fa6','#a6475f','#4b8f5c','#7a5bb0','#a3662a','#2f8f8a','#8f6a2f'];
+const UCOL_SOFT = ['#c79a6b','#7fa3bd','#c48a98','#88b392','#a698c8','#c6a073','#7cb0ab','#b39c78'];
+const PALETTES = {family:UCOL, soft:UCOL_SOFT};
+const HEX = /^#[0-9a-fA-F]{6}$/;
 const PAPER = {A4:[210,297], A3:[297,420], A2:[420,594], A1:[594,841], A0:[841,1189]};
-const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A3', orient:'auto', margin:10, printTitle:true};
+const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A3', orient:'auto', margin:10, printTitle:true,
+  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2};
 
 /* ---------- Zustand ---------- */
 let S = null, PHOTOS = {}, selected = null, group = new Set();
@@ -269,7 +317,20 @@ const unionsOf = id => S.unions.filter(u => u.partners.includes(id));
 const parentUnionsOf = id => S.unions.filter(u => u.children.includes(id));
 const other = (u, id) => u.partners.find(p => p !== id);
 const hashIdx = (s, n) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % n; };
-const unionColor = u => UCOL[hashIdx(u.id, UCOL.length)];
+/* Linienfarben: eigene Farbe der Familie > einheitliche Farbe > Palette je Familie */
+function unionColor(u){
+  if (u.color && HEX.test(u.color)) return u.color;
+  const st = S.settings;
+  if (st.lineMode === 'single') return HEX.test(st.lineColor) ? st.lineColor : DEFAULT_SETTINGS.lineColor;
+  const pal = PALETTES[st.lineMode] || UCOL; return pal[hashIdx(u.id, pal.length)];
+}
+const mixHex = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.substr(i, 2), 16) * (1 - t) + parseInt(b.substr(i, 2), 16) * t).toString(16).padStart(2, '0')).join('');
+function partnerColor(type){
+  const c = S.settings.partnerColor;
+  if (!HEX.test(c || '') || c.toLowerCase() === DEFAULT_SETTINGS.partnerColor) return REL[type].color;
+  return type === 'widowed' ? mixHex(c, '#ffffff', .2) : REL[type].former ? mixHex(c, '#ffffff', .45) : c;
+}
+const lineW = () => Math.max(1, Math.min(6, +S.settings.lineWidth || 2));
 const settings = () => S.settings;
 const MONTHS = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 const MON_AB = {jan:1,feb:2,mär:3,maer:3,mar:3,mrz:3,apr:4,mai:5,jun:6,jul:7,aug:8,sep:9,sept:9,okt:10,oct:10,nov:11,dez:12,dec:12};
@@ -390,13 +451,13 @@ function status(msg, warn){
 function load(data){
   S = {
     version:1, treeId:data.treeId || uid('t'), title:data.title || 'Mein Stammbaum', rootId:data.rootId,
-    persons:data.persons || {}, unions:(data.unions || []).map(u => ({id:u.id || uid('u'), partners:u.partners || [], children:u.children || [], type:u.type || 'married', married:u.married || ''})),
+    persons:data.persons || {}, unions:(data.unions || []).map(u => ({id:u.id || uid('u'), partners:u.partners || [], children:u.children || [], type:u.type || 'married', married:u.married || '', color:u.color || ''})),
     settings:Object.assign({}, DEFAULT_SETTINGS, data.settings || {})
   };
   PHOTOS = Object.assign({}, data.photos || {}); lastSaved = data.savedAt || 0;
   normalize();
   undoStack.length = 0; redoStack.length = 0;
-  selected = null; curPos = {};
+  selected = null; group = new Set(); famSel = null; curPos = {};
   Object.keys(cardEls).forEach(id => { cardEls[id].remove(); delete cardEls[id]; });
 }
 function normalize(){
@@ -407,7 +468,11 @@ function normalize(){
     u.children = [...new Set(u.children.filter(id => P[id] && !u.partners.includes(id)))];
     if (!REL[u.type]) u.type = 'married';
     if (u.married === undefined) u.married = '';
+    if (!HEX.test(u.color || '')) u.color = '';
   });
+  const st = S.settings;
+  if (!PALETTES[st.lineMode] && st.lineMode !== 'single') st.lineMode = 'family';
+  ['lineColor', 'partnerColor'].forEach(k => { if (!HEX.test(st[k] || '')) st[k] = DEFAULT_SETTINGS[k]; });
   // alte Notiz „Hochzeit: …“ in das Ehe-Feld übernehmen
   for (const id in P){
     const p = P[id]; if (!p.notes || !/Hochzeit\s*:/i.test(p.notes)) continue;
@@ -504,36 +569,38 @@ function computeLayout(){
   const edges = [];
   S.unions.forEach(u => u.children.forEach(c => edges.push({u, c})));
   const uAnchor = u => u.partners.length ? mean(u.partners, px) : mean(u.children, px);
-  function crossings(){
-    const byRow = {}; let n = 0;
-    edges.forEach(e => { const g = gen[e.c]; (byRow[g] = byRow[g] || []).push([uAnchor(e.u), px(e.c)]); });
-    for (const g in byRow){ const E = byRow[g];
-      for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++){
-        const a = E[i], b = E[j];
-        if ((a[0] - b[0]) * (a[1] - b[1]) < -1e-6) n++;
-      } }
-    return n;
-  }
-  function key(b, down){
-    let sum = 0, n = 0;
+  // Kanten nach der Reihe des Kindes gruppieren: Kreuzungen lassen sich so je Reihe zählen
+  const edgesByRow = {};
+  edges.forEach(e => (edgesByRow[gen[e.c]] = edgesByRow[gen[e.c]] || []).push(e));
+  const crossRow = g => edgesByRow[g] ? countCross(edgesByRow[g].map(e => [uAnchor(e.u), px(e.c)])) : 0;
+  const crossings = () => gens.reduce((s, g) => s + crossRow(g), 0);
+  function key(b, down, med){
+    const v = [];
     b.members.forEach(m => {
       // Geschwister behalten ihre Reihenfolge (Geburtsreihenfolge) als Feinsortierung
-      if (down) puOf[m].forEach(u => { sum += uAnchor(u) + u.children.indexOf(m) * 1e-3; n++; });
-      else uOf[m].forEach(u => { if (u.children.length){ sum += mean(u.children, px); n++; } });
+      if (down) puOf[m].forEach(u => v.push(uAnchor(u) + u.children.indexOf(m) * 1e-3));
+      else uOf[m].forEach(u => { if (u.children.length) v.push(med ? median(u.children.map(px)) : mean(u.children, px)); });
     });
-    return n ? sum / n : b.x;
+    if (!v.length) return b.x;
+    return med ? median(v) : v.reduce((s, x) => s + x, 0) / v.length;
   }
   const snap = () => gens.map(g => rows[g].slice());
   let best = snap(), bestC = crossings();
-  for (let it = 0; it < 30 && bestC > 0; it++){
-    const down = it % 2 === 0;
+  // abwechselnd Mittelwert und Median: findet unterschiedliche Reihenfolgen, die beste gewinnt.
+  // Bei kleineren Bäumen wird zusätzlich in jedem Durchlauf entwirrt (gründlicher, bei bis zu 60 Personen noch schnell)
+  const deep = ids.length <= 60;
+  for (let it = 0; it < 40 && bestC > 0; it++){
+    const down = it % 2 === 0, med = it % 4 >= 2;
     (down ? gens : gens.slice().reverse()).forEach(g => {
-      const row = rows[g]; row.forEach(b => b.k = key(b, down));
+      const row = rows[g]; row.forEach(b => b.k = key(b, down, med));
       row.sort((a, b) => (a.k - b.k) || (a.x - b.x)); placeSeq(row);
     });
+    if (deep) transposeRows(gens, rows, crossRow, placeSeq);
     const c = crossings(); if (c < bestC){ bestC = c; best = snap(); }
   }
   gens.forEach((g, i) => { rows[g] = best[i]; placeSeq(rows[g]); });
+  // Feinschliff: benachbarte Blöcke tauschen, solange das Kreuzungen spart
+  if (bestC > 0){ transposeRows(gens, rows, crossRow, placeSeq); bestC = crossings(); }
   // 2) Positionen: Eltern über Kinder zentrieren, ohne Reihenfolge zu ändern
   for (let it = 0; it < 80; it++){
     const seq = it % 2 === 0 ? gens : gens.slice().reverse();
@@ -561,6 +628,40 @@ function buildChain(comp, padj, disc){
   ext(left); ext(right);
   comp.forEach(c => { if (!placed.has(c)){ placed.add(c); right.push(c); } });
   return [...left.reverse(), center, ...right];
+}
+const median = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+/* Anzahl Kreuzungen einer Liste von Linien [x oben, x unten] zwischen zwei Reihen */
+function countCross(P){
+  if (P.length < 2) return 0;
+  // nach oben sortieren, dann Fehlstellungen unten zählen (Mergesort, O(n log n)); gleiche Punkte kreuzen nicht
+  const b = P.slice().sort((p, q) => (p[0] - q[0]) || (p[1] - q[1])).map(p => p[1]), tmp = new Array(b.length);
+  let n = 0;
+  for (let w = 1; w < b.length; w *= 2){
+    for (let lo = 0; lo < b.length; lo += 2 * w){
+      const mid = Math.min(lo + w, b.length), hi = Math.min(lo + 2 * w, b.length); let i = lo, j = mid, k = lo;
+      while (i < mid && j < hi){ if (b[i] > b[j] + 1e-6){ n += mid - i; tmp[k++] = b[j++]; } else tmp[k++] = b[i++]; }
+      while (i < mid) tmp[k++] = b[i++]; while (j < hi) tmp[k++] = b[j++];
+      for (k = lo; k < hi; k++) b[k] = tmp[k];
+    }
+  }
+  return n;
+}
+/* Benachbarte Blöcke einer Reihe tauschen, wenn das die Kreuzungen zur Reihe darüber und darunter verringert */
+function transposeRows(keys, rows, crossRow, place, canSwap){
+  for (let pass = 0; pass < 12; pass++){
+    let improved = false;
+    keys.forEach(g => {
+      const row = rows[g];
+      for (let i = 0; i + 1 < row.length; i++){
+        if (canSwap && !canSwap(row, i)) continue;
+        const before = crossRow(g) + crossRow(g + 1); if (!before) continue;
+        [row[i], row[i + 1]] = [row[i + 1], row[i]]; place(row);
+        if (crossRow(g) + crossRow(g + 1) < before) improved = true;
+        else { [row[i], row[i + 1]] = [row[i + 1], row[i]]; place(row); }
+      }
+    });
+    if (!improved) break;
+  }
 }
 function pava(t, w){
   const bl = [];
@@ -607,13 +708,14 @@ function buildLines(pos){
     list.map(u => ({u, x:(anchor(u, pos) || pos[u.children[0]]).x})).sort((a, b) => a.x - b.x)
       .forEach((o, i) => stagger.set(o.u, list.length > 1 ? (i % 3) * 10 : 0));
   });
+  const lw = lineW();
   S.unions.forEach(u => {
-    const t = REL[u.type];
+    const t = REL[u.type], pc = partnerColor(u.type);
     if (u.partners.length === 2){
       const [a, b] = u.partners.map(id => pos[id]);
-      if (farApart(a, b)){ const yb = Math.max(a.y, b.y) + H / 2; paths.push({d:S.settings.lineStyle === 'curve' ? `M${a.x} ${a.y + H / 2}Q${(a.x + b.x) / 2} ${yb + 48} ${b.x} ${yb}` : `M${a.x} ${a.y + H / 2}L${(a.x + b.x) / 2} ${yb + 24}L${b.x} ${yb}`, stroke:t.color, width:2.5, dash:t.dash}); }
-      else paths.push({d:`M${a.x} ${a.y + FY()}L${b.x} ${b.y + FY()}`, stroke:t.color, width:2.5, dash:t.dash});
-      const m = anchor(u, pos); icons.push({x:m.x, y:m.y, type:u.type, title:pname(u.partners[0]) + ' & ' + pname(u.partners[1]) + ': ' + t.label});
+      if (farApart(a, b)){ const yb = Math.max(a.y, b.y) + H / 2; paths.push({u, d:S.settings.lineStyle === 'curve' ? `M${a.x} ${a.y + H / 2}Q${(a.x + b.x) / 2} ${yb + 48} ${b.x} ${yb}` : `M${a.x} ${a.y + H / 2}L${(a.x + b.x) / 2} ${yb + 24}L${b.x} ${yb}`, stroke:pc, width:lw + .5, dash:t.dash}); }
+      else paths.push({u, d:`M${a.x} ${a.y + FY()}L${b.x} ${b.y + FY()}`, stroke:pc, width:lw + .5, dash:t.dash});
+      const m = anchor(u, pos); icons.push({u, x:m.x, y:m.y, type:u.type, color:pc, title:pname(u.partners[0]) + ' & ' + pname(u.partners[1]) + ': ' + t.label});
     }
     if (u.children.length){
       const kids = u.children.map(id => pos[id]), an = anchor(u, pos);
@@ -631,21 +733,25 @@ function buildLines(pos){
         d += `M${Math.min(...xs)} ${busY}H${Math.max(...xs)}`;
         kids.forEach(k => d += `M${k.x} ${busY}V${k.y - H / 2}`);
       }
-      paths.push({d, stroke:unionColor(u), width:2, dash:u.partners.length ? null : '3 4'});
+      paths.push({u, d, stroke:unionColor(u), width:lw, dash:u.partners.length ? null : '3 4'});
     }
   });
   return {paths, icons};
 }
-function linesSVG(pos){
+/* screen = Bildschirm: Linien außerhalb einer markierten Familie treten zurück */
+function linesSVG(pos, screen){
   const {paths, icons} = buildLines(pos);
+  const marked = screen && group.size > 1 ? group : null;
+  const dim = u => marked && !(u.partners.some(p => marked.has(p)) && (u.children.length ? u.children.some(c => marked.has(c)) : u.partners.every(p => marked.has(p))));
   let s = '';
-  paths.forEach(p => s += `<path d="${p.d}" fill="none" stroke="${p.stroke}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash}"` : ''}/>`);
+  paths.forEach(p => s += `<path d="${p.d}" fill="none" stroke="${p.stroke}" stroke-width="${p.width}" stroke-linecap="round" stroke-linejoin="round"${p.dash ? ` stroke-dasharray="${p.dash}"` : ''}${dim(p.u) ? ' opacity=".25"' : ''}/>`);
   icons.forEach(ic => {
-    const c = REL[ic.type].color;
-    s += `<g><title>${esc(ic.title)}</title><circle cx="${ic.x}" cy="${ic.y}" r="11" fill="#fff" stroke="${c}" stroke-width="1.5"/><path d="${iconPath(ic.type, ic.x, ic.y)}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round"/></g>`;
+    const c = ic.color;
+    s += `<g${dim(ic.u) ? ' opacity=".35"' : ''}><title>${esc(ic.title)}</title><circle cx="${ic.x}" cy="${ic.y}" r="11" fill="#fff" stroke="${c}" stroke-width="1.5"/><path d="${iconPath(ic.type, ic.x, ic.y)}" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round"/></g>`;
   });
   return s;
 }
+const redrawLines = () => { svg.innerHTML = linesSVG(curPos, true); };
 
 /* ---------- Darstellung ---------- */
 function cardHTML(p, opts = {}){
@@ -678,7 +784,7 @@ function syncCards(){
 }
 function applyPositions(){
   for (const id in curPos){ const el = cardEls[id]; if (el){ const p = curPos[id]; el.style.transform = `translate(${p.x - W / 2}px,${p.y - H / 2}px)`; } }
-  svg.innerHTML = linesSVG(curPos);
+  redrawLines();
 }
 function applyView(){
   const zl = document.getElementById('zLvl'); if (zl) zl.textContent = Math.round(view.k * 100) + ' %';
@@ -713,7 +819,7 @@ function fullRender(animate = true){
     if (dx || dy){ for (const id in curPos){ curPos[id] = {x:curPos[id].x + dx, y:curPos[id].y + dy}; } view.x -= dx * view.k; view.y -= dy * view.k; applyView(); }
   }
   if (animate && Object.keys(curPos).length) animateTo(target); else { curPos = target; applyPositions(); }
-  renderPanel(); updateToolbar();
+  renderPanel(); updateToolbar(); updateSelBar();
 }
 function updateToolbar(){
   $('#bUndo').disabled = READONLY || !undoStack.length; $('#bRedo').disabled = READONLY || !redoStack.length;
@@ -722,11 +828,14 @@ function updateToolbar(){
   $('#names').innerHTML = Object.values(S.persons).filter(p => p.name).map(p => `<option value="${esc(p.name)}">`).join('');
 }
 function select(id){
+  const hadGroup = group.size > 1;
   if (group.size){ const g = [...group]; group = new Set(); g.forEach(x => cardEls[x] && updateCard(x)); }
+  famSel = null;
   const prev = selected; selected = id;
   if (prev && cardEls[prev]) updateCard(prev);
   if (id && cardEls[id]) updateCard(id);
-  renderPanel();
+  if (hadGroup) redrawLines();
+  renderPanel(); updateSelBar();
 }
 
 /* ---------- Ansicht ---------- */
@@ -781,14 +890,86 @@ function attachCard(el){
 }
 /* Mehrfachauswahl */
 const isSel = id => id === selected || group.has(id);
-function setGroup(ids){
+let famSel = null; /* zuletzt markierte Familie: {top:[oberste Personen], label} – für „eine Generation höher“ */
+function setGroup(ids, fam = null){
   const old = [...group, selected].filter(Boolean);
-  group = new Set(ids); selected = null;
-  if (group.size === 1){ const [only] = group; group = new Set(); selected = only; }
+  group = new Set(ids); selected = null; famSel = fam;
+  if (group.size === 1){ const [only] = group; group = new Set(); selected = only; famSel = null; }
   [...old, ...group, selected].forEach(id => id && cardEls[id] && updateCard(id));
-  renderPanel();
+  redrawLines(); renderPanel(); updateSelBar();
 }
 function clearSelection(){ if (selected || group.size) setGroup([]); }
+/* Leiste oben auf der Fläche: zeigt die Auswahl und bietet „Familie markieren“ direkt am Baum an */
+function updateSelBar(){
+  const bar = $('#selbar'); if (!bar) return;
+  const ids = group.size ? [...group] : selected && S && S.persons[selected] ? [selected] : [];
+  if (!ids.length){ bar.hidden = true; return; }
+  const up = famSel && group.size ? famUpTargets(famSel.top).length : famUpTargets(ids).length, down = famDownAdds(ids, famSel && group.size ? famSel.top : ids);
+  const title = group.size ? (famSel ? esc(famSel.label) + ` <small>· ${ids.length}</small>` : `${ids.length} markiert`) : `${mini(ids[0])}<span>${esc(pname(ids[0]))}</span>`;
+  bar.innerHTML = `<button class="sb-name" data-sb="center" title="Auswahl in die Mitte holen">${title}</button>
+    ${up ? `<button data-sb="up" title="${group.size ? 'Eine Generation höher' : 'Eltern mit allen Geschwistern markieren'} (Alt+↑)">↑ <span class="lg">${group.size ? 'Eine Generation höher' : 'Eltern &amp; Geschwister'}</span><span class="sm">${group.size ? 'Höher' : 'Eltern'}</span></button>` : ''}
+    ${down ? `<button data-sb="down" title="Mit Partner und allen Nachkommen markieren (Alt+↓)">↓ <span class="lg">${group.size ? 'Nachkommen dazu' : 'Mit Nachkommen'}</span><span class="sm">Nachkommen</span></button>` : ''}
+    <button data-sb="clear" title="Auswahl aufheben (Esc)">✕</button>`;
+  bar.hidden = false;
+  bar.querySelectorAll('[data-sb]').forEach(b => b.onclick = () => {
+    const a = b.dataset.sb;
+    if (a === 'clear') clearSelection();
+    else if (a === 'center') ids.length > 1 ? fitView(true, ids) : centerOn(ids[0]);
+    else selectFamily(a);
+  });
+}
+function toggleInGroup(id){
+  const s = new Set([...group, ...(selected ? [selected] : [])]);
+  s.has(id) ? s.delete(id) : s.add(id);
+  setGroup([...s]);
+}
+
+/* Familien markieren
+   ↓ = Person + Partner + alle Nachkommen (samt deren Partnern)
+   ↑ = Eltern + alle (Halb-)Geschwister mit ihren Familien; nochmal ↑ = eine Generation höher */
+function familyDown(starts){
+  const out = new Set(starts), blood = new Set(starts), st = [...starts];
+  while (st.length){
+    const x = st.pop();
+    unionsOf(x).forEach(u => {
+      u.partners.forEach(p => out.add(p));
+      u.children.forEach(c => { out.add(c); if (!blood.has(c)){ blood.add(c); st.push(c); } });
+    });
+  }
+  return out;
+}
+/* Eltern der Personen; ohne bekannte Eltern zählt eine Geschwistergruppe */
+function famUpTargets(ids){
+  const base = new Set(ids), out = new Set();
+  ids.forEach(id => parentUnionsOf(id).forEach(u => (u.partners.length ? u.partners : u.children).forEach(p => { if (!base.has(p)) out.add(p); })));
+  return [...out];
+}
+const famDownAdds = (ids, base = ids) => { const cur = new Set(ids); return [...familyDown(base)].filter(x => !cur.has(x)).length; };
+const coupleName = ids => { const n = ids.map(pname); return n.length <= 2 ? n.join(' & ') : n.slice(0, 2).join(', ') + ' u. a.'; };
+function selectFamily(dir){
+  const cur = group.size ? [...group] : selected ? [selected] : [];
+  if (!cur.length) return;
+  let top, ids, label;
+  if (dir === 'down'){
+    top = famSel && group.size ? famSel.top : cur;
+    ids = new Set([...cur, ...familyDown(top)]); label = group.size ? (famSel ? famSel.label : 'Markierung') + ' mit Nachkommen' : 'Familie von ' + pname(cur[0]);
+  } else {
+    // von einer Familienmarkierung aus eine Generation höher, sonst von der Person aus
+    const base = famSel && group.size ? famSel.top : cur;
+    top = famUpTargets(base);
+    if (!top.length){ status('Keine Eltern eingetragen – höher geht es nicht'); return; }
+    const parents = top.some(p => base.some(b => parentUnionsOf(b).some(u => u.partners.includes(p))));
+    ids = familyDown([...top, ...base]); label = parents ? 'Familie von ' + coupleName(top) : 'Geschwister von ' + pname(base[0]);
+    if (!parents) top = [...top, ...base];
+  }
+  if (ids.size < 2){ status('Hier gibt es noch keine Familie zum Markieren'); return; }
+  setGroup([...ids], {top, label});
+  status(`${label}: ${ids.size} Personen markiert – ziehen zum Verschieben`);
+}
+/* aktuelle Familien in der Markierung (für die Linienfarbe) */
+function groupUnions(){
+  return S.unions.filter(u => u.children.length && u.partners.some(p => group.has(p)) && u.children.some(c => group.has(c)));
+}
 
 /* Bühne: eine Zustandsmaschine für Maus, Finger und Stift
    - leere Fläche oder nicht ausgewählte Person ziehen = Ansicht bewegen
@@ -812,7 +993,7 @@ function cancelDrag(g = gest){
 stage.addEventListener('pointerdown', e => {
   if (!S) return;
   // weitere Finger zählen immer (auch über Knöpfen), damit Zoomen mit zwei Fingern nie eine Karte verschiebt
-  if (!touches.size && e.target.closest('.zoom, .hint, #status, .fab, .qa')) return;
+  if (!touches.size && e.target.closest('.zoom, .hint, #status, .fab, .qa, .selbar')) return;
   if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
   stage.setPointerCapture(e.pointerId);
   touches.set(e.pointerId, {x:e.clientX, y:e.clientY});
@@ -899,6 +1080,7 @@ const stageUp = e => {
   if (g.moved) { lastTap = null; return; }
   // Antippen
   const now = performance.now();
+  if (g.id && g.add){ toggleInGroup(g.id); lastTap = null; return; }
   if (g.id){ tapCard(g.id, g.target, g.dbl && lastTap && lastTap.id === g.id); lastTap = {t:now, x:e.clientX, y:e.clientY, id:g.id}; }
   else { if (g.mode !== 'marquee') clearSelection(); lastTap = g.mode === 'marquee' ? null : {t:now, x:e.clientX, y:e.clientY, empty:true}; }
 };
@@ -1003,24 +1185,40 @@ function displaySettingsHTML(){
     <label>Kartenform</label>
     <div class="seg"><label><input type="radio" name="cs" value="o" data-set="cardStyle"${st.cardStyle === 'o' ? ' checked' : ''}>Nur Foto</label><label><input type="radio" name="cs" value="h" data-set="cardStyle"${st.cardStyle === 'h' ? ' checked' : ''}>Karte quer</label><label><input type="radio" name="cs" value="v" data-set="cardStyle"${st.cardStyle === 'v' ? ' checked' : ''}>Karte hoch</label></div>
     <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:8px"><input type="checkbox" data-set="showNames"${st.showNames ? ' checked' : ''}> Namen &amp; Daten unter den Fotos anzeigen (bei „Nur Foto“)</label>
-    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:6px"><input type="checkbox" data-set="showNotes"${st.showNotes ? ' checked' : ''}> Notizen im Baum anzeigen</label>
-    <label>Linien</label>
-    <div class="seg"><label><input type="radio" name="ls" value="straight" data-set="lineStyle"${st.lineStyle === 'straight' ? ' checked' : ''}>Gerade</label><label><input type="radio" name="ls" value="square" data-set="lineStyle"${st.lineStyle === 'square' ? ' checked' : ''}>Eckig</label><label><input type="radio" name="ls" value="curve" data-set="lineStyle"${st.lineStyle === 'curve' ? ' checked' : ''}>Geschwungen</label></div>`;
+    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:6px"><input type="checkbox" data-set="showNotes"${st.showNotes ? ' checked' : ''}> Notizen im Baum anzeigen</label>`;
+}
+function linesSettingsHTML(){
+  const st = S.settings, r = (k, v, l) => `<label><input type="radio" value="${v}" data-set="${k}"${st[k] === v ? ' checked' : ''}>${l}</label>`;
+  const own = S.unions.filter(u => u.color).length;
+  return `<label>Form</label>
+    <div class="seg">${r('lineStyle', 'straight', 'Gerade')}${r('lineStyle', 'square', 'Eckig')}${r('lineStyle', 'curve', 'Geschwungen')}</div>
+    <label>Farben der Eltern-Kind-Linien</label>
+    <div class="seg">${r('lineMode', 'family', 'Bunt')}${r('lineMode', 'soft', 'Gedeckt')}${r('lineMode', 'single', 'Einheitlich')}</div>
+    <div class="colrow"><label class="cpick" title="Farbe für „Einheitlich“"><input type="color" data-set="lineColor" value="${st.lineColor}"> Einheitliche Farbe</label>
+      <label class="cpick" title="Farbe der Linien zwischen Ehepartnern"><input type="color" data-set="partnerColor" value="${st.partnerColor}"> Ehepartner-Linien</label></div>
+    <label>Linienstärke</label>
+    <div class="rng"><input type="range" min="1" max="5" step="0.5" value="${lineW()}" data-set="lineWidth"><output>${lineW()} px</output></div>
+    <p class="hint-s">Einzelne Familien färbst du in ihrer Person unter „Kinder“ oder für eine ganze markierte Familie auf einmal.${own ? ` <button class="btn small" id="resetUC">${own} eigene Familienfarbe${own === 1 ? '' : 'n'} zurücksetzen</button>` : ''}</p>`;
 }
 function bindSettings(root, onChange){
   root.querySelectorAll('[data-set]').forEach(inp => {
     const seg = inp.closest('.seg'); if (seg && !seg.dataset.n){ seg.dataset.n = 'g' + Math.random().toString(36).slice(2); seg.querySelectorAll('input').forEach(i => i.name = seg.dataset.n); }
-    const ev = inp.type === 'range' ? 'input' : 'change';
+    const live = inp.type === 'range' || inp.type === 'color';
     let before = null;
-    inp.addEventListener(ev, () => {
+    inp.addEventListener(live ? 'input' : 'change', () => {
       if (before === null) before = snapshot();
       const k = inp.dataset.set; S.settings[k] = inp.type === 'range' ? Number(inp.value) : inp.type === 'checkbox' ? inp.checked : inp.value;
+      // eigene Farbe gewählt → automatisch „Einheitlich“
+      if (k === 'lineColor' && S.settings.lineMode !== 'single'){ S.settings.lineMode = 'single'; const rb = root.querySelector('[data-set=lineMode][value=single]'); if (rb) rb.checked = true; }
       if (inp.type === 'range') inp.nextElementSibling.textContent = inp.value + ' px';
-      applyDims(); layout = computeLayout(); syncCards(); curPos = targetPositions(); applyPositions();
+      if (/^line|partnerColor/.test(k)) redrawLines();
+      else { applyDims(); layout = computeLayout(); syncCards(); curPos = targetPositions(); applyPositions(); }
       if (onChange) onChange();
     });
     inp.addEventListener('change', () => { if (before !== null && before !== snapshot()){ undoStack.push(before); redoStack.length = 0; } before = null; save(); updateToolbar(); });
   });
+  const ru = root.querySelector('#resetUC');
+  if (ru) ru.onclick = () => commit(() => { S.unions.forEach(u => u.color = ''); });
 }
 
 function renderPanel(){
@@ -1044,50 +1242,55 @@ function remoteRender(){
   applyDims(); layout = computeLayout(); syncCards();
   const target = targetPositions(); if (Object.keys(curPos).length) animateTo(target); else { curPos = target; applyPositions(); }
   const a = document.activeElement, typing = a && $('#panel').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
-  if (!typing) renderPanel(); updateToolbar();
+  if (!typing) renderPanel(); updateToolbar(); updateSelBar();
 }
 function renderPanel0(){
   const el = $('#panel');
   if (!S){ el.innerHTML = ''; return; }
   if (group.size > 1){
     const ids = [...group].filter(id => S.persons[id]);
-    el.innerHTML = `<h2>${ids.length} Personen markiert</h2>
-      <p class="hint-s">Eine markierte Person ziehen verschiebt alle zusammen. Pfeiltasten verschieben sie schrittweise. Tippe auf eine leere Stelle, um die Markierung aufzuheben.</p>
-      <div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin:12px 0">${ids.map(id => chip(id)).join('')}</div>
-      <div class="dz"><button class="btn" id="gTidy">Nur diese aufräumen</button><button class="btn" id="gReset">An automatischen Platz zurück</button><button class="btn" id="gFit">Auf Auswahl zoomen</button><button class="btn" id="gClear">Markierung aufheben</button></div>`;
+    const fams = groupUnions(), fc = fams.length ? unionColor(fams[0]) : '#8a6e52', anyOwn = fams.some(u => u.color);
+    el.innerHTML = `<h2>${famSel ? esc(famSel.label) : ids.length + ' Personen markiert'}</h2>
+      ${famSel ? `<p class="hint-s" style="margin-top:2px">${ids.length} Personen markiert</p>` : ''}
+      <p class="hint-s">Eine markierte Person ziehen verschiebt alle zusammen, Pfeiltasten schrittweise. Strg/⌘ + Klick nimmt einzelne Personen dazu oder heraus.</p>
+      <h3>Auswahl erweitern</h3>
+      <div class="addgrid">${famUpTargets(famSel ? famSel.top : ids).length ? '<button class="btn" id="gUp">↑ Eine Generation höher</button>' : ''}${famDownAdds(ids, famSel ? famSel.top : ids) ? '<button class="btn" id="gDown">↓ Alle Nachkommen dazu</button>' : ''}</div>
+      ${fams.length && !READONLY ? `<h3>Linienfarbe der Familie</h3>
+      <div class="colrow"><label class="cpick"><input type="color" id="gColor" value="${fc}"> Für ${fams.length} Familie${fams.length === 1 ? '' : 'n'} in der Markierung</label>${anyOwn ? '<button class="btn small" id="gColorX">Zurücksetzen</button>' : ''}</div>` : ''}
+      <h3>Anordnen</h3>
+      <div class="addgrid"><button class="btn" id="gTidy">Nur diese aufräumen</button><button class="btn" id="gReset">Automatischer Platz</button><button class="btn" id="gFit">Auf Auswahl zoomen</button><button class="btn" id="gClear">Markierung aufheben</button></div>
+      <h3>Markiert</h3>
+      <div class="chips" style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${ids.map(id => chip(id)).join('')}</div>`;
     el.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { select(c.dataset.go); centerOn(c.dataset.go); });
     $('#gClear').onclick = clearSelection;
     $('#gReset').onclick = () => commit(() => { ids.forEach(id => { S.persons[id].dx = 0; S.persons[id].dy = 0; }); });
     $('#gTidy').onclick = () => commit(() => tidyLayout(ids));
     $('#gFit').onclick = () => fitView(true, ids);
+    if ($('#gUp')) $('#gUp').onclick = () => selectFamily('up');
+    if ($('#gDown')) $('#gDown').onclick = () => selectFamily('down');
+    const gc = $('#gColor');
+    if (gc){
+      let before = null;
+      gc.oninput = () => { if (before === null) before = snapshot(); fams.forEach(u => u.color = gc.value); redrawLines(); };
+      gc.onchange = () => { if (before !== null && before !== snapshot()){ undoStack.push(before); redoStack.length = 0; save(); updateToolbar(); renderPanel(); } before = null; };
+    }
+    if ($('#gColorX')) $('#gColorX').onclick = () => commit(() => { fams.forEach(u => u.color = ''); });
     return;
   }
   if (!selected || !S.persons[selected]){
     const n = Object.keys(S.persons).length, gens = new Set(Object.values(layout.gen)).size;
     el.innerHTML = `<h2>${esc(S.title)}</h2>
       <div class="stat"><div><b>${n}</b><span>Personen</span></div><div><b>${gens}</b><span>Generationen</span></div><div><b>${S.unions.filter(u => u.partners.length === 2).length}</b><span>Beziehungen</span></div></div>
-      <div class="dz" style="margin-top:14px;padding-top:0;border-top:none"><button class="btn primary" id="pShare">⤴ Als HTML teilen / weiterschicken</button><button class="btn" id="pPdf">PDF erstellen</button><button class="btn" id="pSaved">Gespeicherte Stände…</button></div>
       <p class="hint-s">Zuletzt gespeichert: <span id="lastSaved">${fmtTime(lastSaved)}</span></p>
-      <h3>Darstellung</h3>${displaySettingsHTML()}
-      <p class="hint-s">Größere Fotos eignen sich für den Druck auf A3 / A2. Unter „Drucken…“ siehst du, wie groß Fotos und Schrift auf dem Papier werden.</p>
-      <h3>So funktioniert's</h3>
-      <ul class="help">
-        <li><b>Person anklicken</b>, um sie zu bearbeiten und Beziehungen hinzuzufügen.</li>
-        <li>Die Wurzelperson ist die älteste Person ganz oben, der Baum wächst nach unten. Die orangen <b>+</b>-Knöpfe an der gewählten Person: rechts = Ehepartner/in bzw. Ex, unten = Kind.</li>
-        <li>Mehrere Partner sind möglich (z. B. Ex-Partner mit gemeinsamen Kindern und neuer Ehepartner mit weiteren Kindern). Beim Kind wählst du den anderen Elternteil aus.</li>
-        <li><b>Bewegen &amp; Zoomen:</b> Fläche oder Personen ziehen bewegt nur die Ansicht. Zoomen mit Mausrad oder zwei Fingern.</li>
-        <li><b>Verschieben:</b> Erst antippen (auswählen), dann die ausgewählte Person ziehen. Mit <b>Umschalt</b> wandern alle Nachkommen mit. Auf eine leere Stelle tippen hebt die Auswahl auf.</li>
-        <li><b>Mehrere markieren:</b> Auf leerer Fläche doppelt tippen bzw. klicken und beim zweiten Mal gedrückt halten, dann einen Rahmen aufziehen (am PC auch Umschalt + ziehen). Danach eine markierte Person ziehen, um alle zu verschieben.</li>
-        <li><b>Als HTML teilen</b> erzeugt eine einzige Datei mit App und Daten, die du per Mail oder USB-Stick an einen anderen Rechner schicken kannst.</li>
-        <li>Für viele Personen (z. B. 90) im Druckdialog A1 oder A0 wählen oder die Namen ausblenden – je mehr Personen in einer Generation nebeneinander stehen, desto breiter wird der Baum.</li>
-        <li>Tastatur: Strg+Z / Strg+Y = Rückgängig / Wiederholen · Pfeiltasten = Auswahl verschieben (mit Umschalt weiter) · Strg+A = alle markieren · Esc = Auswahl aufheben · + / − / 0 = Zoom / alles anzeigen · Entf = gewählte Person löschen</li>
-      </ul>
-      <div class="dz"><button class="btn" data-go="${S.rootId}">Zur Wurzelperson</button><button class="btn" id="pFit">Alles anzeigen</button><button class="btn" id="pTpl">Vorlage einfügen…</button><button class="btn" id="pPh">Fotos verteilen…</button></div>`;
+      <div class="addgrid" style="margin-top:10px"><button class="btn" id="pFit">⤢ Alles anzeigen</button><button class="btn" data-go="${S.rootId}">★ Zur Wurzelperson</button></div>
+      <h3>Karten</h3>${displaySettingsHTML()}
+      <p class="hint-s">Größere Fotos eignen sich für den Druck auf A3 / A2. Im PDF-Dialog siehst du, wie groß Fotos und Schrift auf dem Papier werden.</p>
+      <h3>Linien &amp; Farben</h3>${linesSettingsHTML()}
+      <div class="dz"><button class="btn" id="pHelp">? Hilfe &amp; Tastenkürzel</button></div>`;
     bindSettings(el);
     el.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { select(c.dataset.go); centerOn(c.dataset.go); });
     $('#pFit').onclick = () => fitView(true);
-    $('#pTpl').onclick = () => openTemplateDialog();
-    $('#pShare').onclick = () => $('#bShare').click(); $('#pPdf').onclick = openPrintDialog; $('#pSaved').onclick = openSavedDialog; $('#pPh').onclick = pickPhotosMulti;
+    $('#pHelp').onclick = openHelp;
     return;
   }
   const id = selected, p = S.persons[id], ph = photoOf(p);
@@ -1100,7 +1303,10 @@ function renderPanel0(){
       <label>Gestorben<input type="text" data-f="death" value="${esc(p.death)}" placeholder="leer = lebt"></label></div>
     <label>Notizen<textarea data-f="notes" rows="3">${esc(p.notes)}</textarea></label>
     <h3>Hinzufügen</h3>
-    <div class="addgrid"><button class="btn" data-add="partner">＋ Ehepartner/in / Ex</button><button class="btn" data-add="child">＋ Kind</button></div>
+    <div class="addgrid"><button class="btn" data-add="parent">＋ Elternteil</button><button class="btn" data-add="sibling">＋ Geschwister</button><button class="btn" data-add="partner">＋ Ehepartner/in / Ex</button><button class="btn" data-add="child">＋ Kind</button></div>
+    <h3>Familie markieren</h3>
+    <div class="addgrid">${famUpTargets([id]).length ? '<button class="btn" data-fam="up" title="Eltern mit allen Geschwistern und deren Familien markieren (Alt+↑)">↑ Eltern &amp; Geschwister</button>' : ''}${famDownAdds([id]) ? '<button class="btn" data-fam="down" title="Diese Person mit Partner und allen Nachkommen markieren (Alt+↓)">↓ Mit allen Nachkommen</button>' : ''}</div>
+    ${!famUpTargets([id]).length && !famDownAdds([id]) ? '<div class="empty">Noch keine Eltern oder Kinder eingetragen</div>' : ''}
     <h3>Eltern</h3>`;
   const pus = parentUnionsOf(id);
   h += pus.length ? pus.map(u => `<div class="relrow">${u.partners.length ? u.partners.map(x => chip(x)).join(' ') : '<span class="empty">Eltern unbekannt (Geschwistergruppe)</span>'}${u.partners.length === 2 ? `<small class="hint-s" style="margin:0">${REL[u.type].label}</small>` : ''}<button class="x" data-unp="${u.id}" title="Verbindung zu diesen Eltern lösen">×</button></div>`).join('') : '<div class="empty">Keine Eltern eingetragen</div>';
@@ -1110,7 +1316,7 @@ function renderPanel0(){
   h += `<h3>Kinder</h3>`;
   const ku = unionsOf(id).filter(u => u.children.length);
   h += ku.length ? ku.map(u => { const o = other(u, id);
-    return `<div class="kgroup" style="border-color:${unionColor(u)}"><div class="kh">${o ? `mit <b>${esc(pname(o))}</b>` : 'anderer Elternteil unbekannt'}</div>${u.children.map(c => `<div class="relrow">${chip(c)}<button class="x" data-unc="${u.id}:${c}" title="Kind-Verbindung lösen">×</button></div>`).join('')}</div>`; }).join('') : '<div class="empty">Keine Kinder eingetragen</div>';
+    return `<div class="kgroup" style="border-color:${unionColor(u)}"><div class="kh"><span>${o ? `mit <b>${esc(pname(o))}</b>` : 'anderer Elternteil unbekannt'}</span><input type="color" data-uc="${u.id}" value="${unionColor(u)}" title="Linienfarbe dieser Familie">${u.color ? `<button class="x" data-ucx="${u.id}" title="Eigene Farbe entfernen">↺</button>` : ''}</div>${u.children.map(c => `<div class="relrow">${chip(c)}<button class="x" data-unc="${u.id}:${c}" title="Kind-Verbindung lösen">×</button></div>`).join('')}</div>`; }).join('') : '<div class="empty">Keine Kinder eingetragen</div>';
 
   h += `<div class="dz">${id !== S.rootId ? '<button class="btn" id="pRoot">Als Wurzelperson festlegen</button>' : ''}<button class="btn" id="pCenter">Zentrieren</button>${id !== S.rootId ? '<button class="btn danger" id="pDel">Person löschen</button>' : ''}</div>`;
   el.innerHTML = h;
@@ -1125,6 +1331,13 @@ function renderPanel0(){
   });
   el.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { select(c.dataset.go); centerOn(c.dataset.go); });
   el.querySelectorAll('[data-add]').forEach(b => b.onclick = () => openAddDialog(id, b.dataset.add));
+  el.querySelectorAll('[data-fam]').forEach(b => b.onclick = () => selectFamily(b.dataset.fam));
+  el.querySelectorAll('[data-uc]').forEach(inp => {
+    const u = S.unions.find(x => x.id === inp.dataset.uc); let before = null;
+    inp.oninput = () => { if (before === null) before = snapshot(); u.color = inp.value; inp.closest('.kgroup').style.borderColor = inp.value; redrawLines(); };
+    inp.onchange = () => { if (before !== null && before !== snapshot()){ undoStack.push(before); redoStack.length = 0; save(); updateToolbar(); renderPanel(); } before = null; };
+  });
+  el.querySelectorAll('[data-ucx]').forEach(b => b.onclick = () => commit(() => { S.unions.find(x => x.id === b.dataset.ucx).color = ''; }));
   el.querySelectorAll('[data-um]').forEach(inp => inp.onchange = () => commit(() => { const u = S.unions.find(u => u.id === inp.dataset.um), v = inp.value.trim(); if ((u.married || '') === v) return false; u.married = v; }));
   const ta = el.querySelector('textarea[data-f="notes"]'); if (ta){ const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.max(70, ta.scrollHeight + 2) + 'px'; }; ta.addEventListener('input', grow); requestAnimationFrame(grow); }
   el.querySelectorAll('[data-ut]').forEach(s => s.onchange = () => commit(() => { S.unions.find(u => u.id === s.dataset.ut).type = s.value; }));
@@ -1454,6 +1667,79 @@ $('#bShare').onclick = () => {
   deliver(new Blob([html], {type:'text/html'}), fname() + '_' + day + '.html', 'text/html', matchMedia('(pointer:coarse)').matches);
 };
 $('#bOpen').onclick = () => $('#fileOpen').click();
+$('#bSaved').onclick = openSavedDialog;
+$('#bFit').onclick = () => fitView(true);
+$('#bRoot').onclick = () => { if (S && S.rootId){ select(S.rootId); centerOn(S.rootId); } };
+$('#bHelp').onclick = () => openHelp();
+$('#hintHelp').onclick = e => { e.preventDefault(); openHelp(); };
+
+/* ---------- Menüs in der Kopfleiste ---------- */
+let openMenuEl = null;
+function closeMenus(){
+  if (!openMenuEl) return;
+  openMenuEl.querySelector('.pop').hidden = true; openMenuEl.querySelector('[data-menu]').setAttribute('aria-expanded', 'false'); openMenuEl = null;
+}
+document.querySelectorAll('.menu').forEach(m => {
+  const btn = m.querySelector('[data-menu]'), pop = m.querySelector('.pop');
+  btn.addEventListener('click', e => {
+    if (openMenuEl === m){ closeMenus(); return; }
+    closeMenus();
+    if (m.id === 'mFile') $('#bSaved').hidden = CLOUD();
+    pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); openMenuEl = m;
+    const r = btn.getBoundingClientRect(), pw = pop.offsetWidth;
+    const left = pop.classList.contains('right') ? r.right - pw : r.left;
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pw - 8, left)) + 'px'; pop.style.top = (r.bottom + 6) + 'px';
+    if (e.detail === 0){ const f = pop.querySelector('button:not([disabled]):not([hidden])'); if (f) f.focus(); } // per Tastatur geöffnet
+  });
+  pop.addEventListener('click', e => { if (e.target.closest('button')) closeMenus(); });
+  pop.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault(); e.stopPropagation();
+    const items = [...pop.querySelectorAll('button:not([disabled]):not([hidden])')], i = items.indexOf(document.activeElement);
+    items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+  });
+});
+document.addEventListener('pointerdown', e => { if (openMenuEl && !openMenuEl.contains(e.target)) closeMenus(); }, true);
+window.addEventListener('resize', closeMenus);
+document.querySelector('header').addEventListener('scroll', closeMenus);
+
+/* ---------- Hilfe ---------- */
+function openHelp(){
+  const m = openModal(`<h2>Hilfe &amp; Tastenkürzel</h2>
+    <h3 class="mh">Grundlagen</h3>
+    <ul class="help">
+      <li><b>Person antippen</b>, um sie rechts zu bearbeiten. Die orangen <b>+</b> an der gewählten Person: rechts = Ehepartner/in bzw. Ex, unten = Kind. Eltern und Geschwister fügst du im Seitenpanel hinzu.</li>
+      <li>Die Wurzelperson steht ganz oben, der Baum wächst nach unten. Mehrere Partner sind möglich, beim Kind wählst du den anderen Elternteil aus.</li>
+      <li><b>Bewegen &amp; Zoomen:</b> Fläche oder Personen ziehen bewegt nur die Ansicht. Zoomen mit Mausrad, Trackpad oder zwei Fingern.</li>
+    </ul>
+    <h3 class="mh">Familie markieren &amp; verschieben</h3>
+    <ul class="help">
+      <li>Person antippen, dann oben in der Leiste <b>↑ Eltern &amp; Geschwister</b> (die ganze Familie der Eltern) oder <b>↓ Mit Nachkommen</b> (Person, Partner und alle Nachkommen). Nochmal <b>↑</b> geht eine Generation höher.</li>
+      <li>Eine markierte Person ziehen verschiebt die ganze Markierung. Linien außerhalb der Markierung werden dabei blasser.</li>
+      <li><b>Rahmen ziehen:</b> auf leerer Fläche doppelt tippen und beim zweiten Mal gedrückt halten (am PC auch Umschalt + ziehen). <b>Strg/⌘ + Klick</b> nimmt einzelne Personen dazu oder heraus.</li>
+      <li>Für eine markierte Familie kannst du im Seitenpanel eine eigene <b>Linienfarbe</b> wählen.</li>
+    </ul>
+    <h3 class="mh">Anordnen</h3>
+    <ul class="help">
+      <li><b>Anordnen → Aufräumen</b> behält deine Anordnung, gleicht Abstände an und tauscht benachbarte Familien, wenn sich dadurch Linien weniger kreuzen.</li>
+      <li><b>Anordnen → Neu anordnen</b> verwirft alle Verschiebungen und sucht die Anordnung mit den wenigsten Kreuzungen.</li>
+      <li>Für viele Personen im PDF-Dialog A1 oder A0 wählen oder die Namen ausblenden.</li>
+    </ul>
+    <h3 class="mh">Tastatur</h3>
+    <table class="keys">
+      <tr><td><kbd>Strg</kbd>+<kbd>Z</kbd> / <kbd>Strg</kbd>+<kbd>Y</kbd></td><td>Rückgängig / Wiederholen</td></tr>
+      <tr><td><kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>Alt</kbd>+<kbd>↓</kbd></td><td>Familie nach oben / unten markieren</td></tr>
+      <tr><td>Pfeiltasten</td><td>Auswahl verschieben (mit <kbd>Umschalt</kbd> weiter)</td></tr>
+      <tr><td><kbd>Strg</kbd>+<kbd>A</kbd> / <kbd>Esc</kbd></td><td>Alle markieren / Auswahl aufheben</td></tr>
+      <tr><td><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></td><td>Zoomen / alles anzeigen</td></tr>
+      <tr><td><kbd>Strg</kbd>+<kbd>F</kbd></td><td>Person suchen</td></tr>
+      <tr><td><kbd>Strg</kbd>+<kbd>P</kbd></td><td>PDF / Drucken</td></tr>
+      <tr><td><kbd>Entf</kbd></td><td>Gewählte Person löschen</td></tr>
+      <tr><td><kbd>?</kbd></td><td>Diese Hilfe</td></tr>
+    </table>
+    <div class="acts"><button type="button" class="btn primary" data-close>Schließen</button></div>`, {wide:true});
+  m.querySelector('[data-close]').onclick = closeModal;
+}
 $('#fileOpen').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let data;
@@ -1515,12 +1801,21 @@ function tidyLayout(only){
       b.orig = b.members.reduce((s, m) => s + pos[m].x - b.off[m], 0) / b.members.length;
     });
     // Abstände normalisieren: kompakte Folge, um die bisherige Mitte der Reihe
-    const sq = [0]; for (let i = 1; i < blocks.length; i++) sq[i] = sq[i-1] + (blocks[i-1].width + blocks[i].width) / 2 + blocks[i].gapBefore;
-    const shift = blocks.reduce((s, b, i) => s + b.orig - sq[i], 0) / blocks.length;
-    blocks.forEach((b, i) => { b.anchor = sq[i] + shift; b.x = b.anchor; });
-    rows[r] = blocks;
+    // (die Lücken gehören zu den Plätzen, nicht zu den Blöcken – so bleiben Gruppen beim Tauschen erhalten)
+    blocks.gaps = blocks.map(b => b.gapBefore);
+    const sq = [0]; for (let i = 1; i < blocks.length; i++) sq[i] = sq[i-1] + (blocks[i-1].width + blocks[i].width) / 2 + blocks.gaps[i];
+    blocks.shift = blocks.reduce((s, b, i) => s + b.orig - sq[i], 0) / blocks.length;
+    rows[r] = blocks; seqRow(blocks);
   });
+  function seqRow(row){ let s = 0; row.forEach((b, i) => { if (i) s += (row[i-1].width + b.width) / 2 + row.gaps[i]; b.anchor = b.x = s + row.shift; }); }
   const px = id => blockOf[id].x + blockOf[id].off[id];
+  // Linien entwirren: innerhalb einer Gruppe benachbarte Blöcke tauschen, wenn das Kreuzungen spart
+  const rowOf = {}; rowKeys.forEach(r => rowsById[r].forEach(id => rowOf[id] = r));
+  const edgesByRow = {};
+  S.unions.forEach(u => u.children.forEach(c => { if (rowOf[c] !== undefined) (edgesByRow[rowOf[c]] = edgesByRow[rowOf[c]] || []).push({u, c}); }));
+  const uAnchor = u => u.partners.length ? mean(u.partners, px) : mean(u.children, px);
+  const crossRow = r => edgesByRow[r] ? countCross(edgesByRow[r].map(e => [uAnchor(e.u), px(e.c)])) : 0;
+  transposeRows(rowKeys, rows, crossRow, seqRow, (row, i) => row.gaps[i + 1] === BLOCK_GAP);
   function desired(b){
     let sum = b.anchor * 0.6, n = 0.6;
     b.members.forEach(m => {
@@ -1534,7 +1829,7 @@ function tidyLayout(only){
     return sum / n;
   }
   function placeRow(row){
-    const s = [0]; for (let i = 1; i < row.length; i++) s[i] = s[i-1] + (row[i-1].width + row[i].width) / 2 + row[i].gapBefore;
+    const s = [0]; for (let i = 1; i < row.length; i++) s[i] = s[i-1] + (row[i-1].width + row[i].width) / 2 + row.gaps[i];
     const y = pava(row.map((b, i) => b.d - s[i]), row.map(b => b.members.length));
     row.forEach((b, i) => b.x = y[i] + s[i]);
   }
@@ -1585,8 +1880,7 @@ function tracePath(ctx, d){
     else i++;
   }
 }
-function drawIcon(ctx, type, x, y){
-  const col = REL[type].color;
+function drawIcon(ctx, type, x, y, col = REL[type].color){
   ctx.setLineDash([]); ctx.beginPath(); circ(ctx, x, y, 11); ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
   ctx.lineWidth = 1.6; ctx.beginPath();
   if (type === 'engaged') circ(ctx, x, y, 4.5);
@@ -1657,7 +1951,7 @@ function drawScene(ctx, pos, imgs, shadows){
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   paths.forEach(p => { ctx.strokeStyle = p.stroke; ctx.lineWidth = p.width; ctx.setLineDash(p.dash ? p.dash.split(/\s+/).map(Number) : []); tracePath(ctx, p.d); ctx.stroke(); });
   ctx.setLineDash([]);
-  icons.forEach(ic => drawIcon(ctx, ic.type, ic.x, ic.y));
+  icons.forEach(ic => drawIcon(ctx, ic.type, ic.x, ic.y, ic.color));
   Object.keys(pos).forEach(id => drawCard(ctx, S.persons[id], pos[id], imgs[id], shadows));
 }
 $('#bPng').onclick = async () => {
@@ -1796,7 +2090,7 @@ function openPrintDialog(){
     <div class="two"><div><label>Rand</label><div class="rng"><input type="range" min="5" max="25" step="1" value="${st.margin}" name="margin"><output>${st.margin} mm</output></div></div>
       <div><label>Titel</label><label class="ck"><input type="checkbox" name="printTitle"${st.printTitle ? ' checked' : ''}> Titel mitdrucken</label></div></div>
     <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:18px 0 0">Karten & Fotos</h3>
-    <div class="dset">${displaySettingsHTML()}</div>
+    <div class="dset">${displaySettingsHTML()}<h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:18px 0 0">Linien &amp; Farben</h3>${linesSettingsHTML()}</div>
     <div class="info" id="pInfo"></div>
     <div class="acts"><button type="button" class="btn left" data-close>Schließen</button><button type="button" class="btn" id="doPrint" title="Über das Druckfenster des Browsers">Direkt drucken…</button>${canShareFiles() ? '<button type="button" class="btn" id="doShare">PDF teilen…</button>' : ''}<button type="button" class="btn primary" id="doPdf">PDF herunterladen</button></div>`, {wide:true});
   const info = () => {
@@ -1843,15 +2137,19 @@ function doPrint(){
 }
 window.addEventListener('afterprint', () => { $('#printRoot').innerHTML = ''; });
 $('#bPrint').onclick = openPrintDialog;
-$('#fShare').onclick = () => CLOUD() ? window.Cloud.openMembers() : $('#bShare').click();
-$('#fPdf').onclick = openPrintDialog;
 
 /* ---------- Tastatur ---------- */
 let nudgeT = null;
 document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
-  if (e.key === 'Escape'){ const b = $('#modalRoot .back'); if (b){ if (b.dataset.closable) closeModal(); } else if (!typing) clearSelection(); return; }
-  if (typing || $('#modalRoot .back')) return;
+  if (e.key === 'Escape'){
+    if (openMenuEl){ const b = openMenuEl.querySelector('[data-menu]'); closeMenus(); b.focus(); return; }
+    const b = $('#modalRoot .back'); if (b){ if (b.dataset.closable) closeModal(); } else if (!typing) clearSelection(); return;
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && !$('#modalRoot .back')){ e.preventDefault(); $('#search').focus(); $('#search').select(); return; }
+  if (typing || $('#modalRoot .back') || openMenuEl) return;
+  if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')){ e.preventDefault(); selectFamily(e.key === 'ArrowUp' ? 'up' : 'down'); return; }
+  if (e.key === '?'){ e.preventDefault(); openHelp(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'){ e.preventDefault(); e.shiftKey ? redo() : undo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y'){ e.preventDefault(); redo(); }
   else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p'){ e.preventDefault(); openPrintDialog(); }
