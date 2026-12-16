@@ -1,12 +1,13 @@
 /* Online-Modus des Familienstammbaums: Anmeldung, Familien, Einladungen und Live-Abgleich über Firebase.
    Wird nur aktiv, wenn firebase-config.js eine Konfiguration enthält. Ohne sie läuft die App wie bisher nur lokal. */
 import {
-  initializeApp, initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserPopupRedirectResolver, connectAuthEmulator,
+  initializeApp, initializeAppCheck, ReCaptchaEnterpriseProvider,
+  initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, browserPopupRedirectResolver, connectAuthEmulator,
   onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, sendSignInLinkToEmail, isSignInWithEmailLink,
   signInWithEmailLink, signOut,
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, doc, collection,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache, connectFirestoreEmulator, doc, collection,
   getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, query, where, serverTimestamp, arrayUnion,
-  arrayRemove, deleteField, Timestamp
+  arrayRemove, deleteField, Timestamp, terminate, clearIndexedDbPersistence
 } from './vendor/firebase.js';
 
 const cfg = window.FIREBASE_CONFIG;
@@ -20,10 +21,17 @@ const appUrl = () => location.origin + location.pathname;
 
 let auth, db, user = null, unsubs = [], synced = null, meta = null, pushTimer = null, renderTimer = null;
 
+// Fremdes / geteiltes Gerät: nichts dauerhaft speichern (Anmeldung nur bis zum Schließen des Tabs, keine Offline-Kopie)
+const SHARED = (() => { try { return sessionStorage.getItem('fs_shared') === '1'; } catch(_){ return false; } })();
 function init(){
   const app = initializeApp(cfg);
-  auth = initializeAuth(app, {persistence:[indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver:browserPopupRedirectResolver});
-  db = initializeFirestore(app, cfg.emulator ? {} : {localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+  // App Check: nur Anfragen von dieser Web-App werden angenommen (aktiv, sobald ein reCAPTCHA-Schlüssel eingetragen ist)
+  if (cfg.appCheckKey && !cfg.emulator && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+    try { initializeAppCheck(app, {provider:new ReCaptchaEnterpriseProvider(cfg.appCheckKey), isTokenAutoRefreshEnabled:true}); }
+    catch(e){ console.warn('App Check nicht aktiv:', e); }
+  }
+  auth = initializeAuth(app, {persistence:SHARED ? [browserSessionPersistence] : [indexedDBLocalPersistence, browserLocalPersistence], popupRedirectResolver:browserPopupRedirectResolver});
+  db = initializeFirestore(app, cfg.emulator || SHARED ? {localCache:memoryLocalCache()} : {localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
   if (cfg.emulator){
     const h = cfg.emulatorHost || location.hostname;
     connectAuthEmulator(auth, `http://${h}:9099`, {disableWarnings:true});
@@ -42,7 +50,11 @@ function init(){
   }
   Cloud.configured = true;
   $('#bAccount').onclick = () => user ? openAccount() : showLogin(true);
+  let wasIn = false;
   onAuthStateChanged(auth, u => {
+    // in einem anderen Tab abgemeldet: neu laden, damit keine Familiendaten sichtbar bleiben und die Offline-Kopie gelöscht werden kann
+    if (!u && wasIn && !signingOut) return location.reload();
+    wasIn = !!u;
     user = u; Cloud.signedIn = !!u;
     $('#bAccount').hidden = false;
     $('#bAccount').textContent = u ? '☁ ' + firstName(u) : '☁ Anmelden';
@@ -69,10 +81,13 @@ function showLogin(closable = false){
     <div class="acts" style="justify-content:flex-start;position:static;margin-top:10px"><button type="button" class="btn primary" id="lgGoogle">Mit Google anmelden</button></div>
     <form id="lgMailF" style="margin-top:16px"><label>Oder Anmeldelink per E-Mail<input type="email" id="lgMail" required placeholder="name@beispiel.de" autocomplete="email" style="display:block;width:100%;margin-top:3px;border:1px solid var(--line);border-radius:7px;padding:7px 9px;font-size:14px"></label>
       <button class="btn" style="margin-top:8px">Link senden</button><p class="hint-s" id="lgMsg"></p></form>
+    <label class="ck" style="display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-size:13.5px"><input type="checkbox" id="lgShared"${SHARED ? ' checked' : ''} style="margin-top:3px"> <span><b>Fremdes oder geteiltes Gerät</b><br><small>Nichts auf diesem Gerät speichern. Die Anmeldung endet, wenn du den Tab schließt.</small></span></label>
     <p class="hint-s" id="lgLocalInfo"></p>
     <div class="acts">${closable ? '<button type="button" class="btn" data-close>Abbrechen</button>' : '<button type="button" class="btn left" id="lgLocal">Ohne Anmeldung nur auf diesem Gerät</button>'}</div>`, {closable});
   const cl = m.querySelector('[data-close]'); if (cl) cl.onclick = closeModal;
   localInfo().then(d => { const el = m.querySelector('#lgLocalInfo'); if (d && el) el.innerHTML = `Auf diesem Gerät gibt es einen nur lokal gespeicherten Stammbaum: <b>${esc(d.title || 'Stammbaum')}</b> (${Object.keys(d.persons).length} Personen). Nach der Anmeldung kannst du ihn als Online-Familie übernehmen.`; });
+  // Umschalten braucht einen Neustart der Verbindung, deshalb wird die Seite neu geladen (vor der Anmeldung, es geht nichts verloren)
+  m.querySelector('#lgShared').onchange = e => { try { e.target.checked ? sessionStorage.setItem('fs_shared', '1') : sessionStorage.removeItem('fs_shared'); } catch(_){} location.reload(); };
   m.querySelector('#lgGoogle').onclick = async () => {
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
     catch(e){
@@ -111,7 +126,25 @@ function openAccount(){
   m.querySelector('[data-close]').onclick = closeModal;
   m.querySelector('#acFam').onclick = () => openFamilies();
   if (Cloud.active) m.querySelector('#acMem').onclick = openMembers;
-  m.querySelector('#acOut').onclick = async () => { closeModal(); localStorage.removeItem('fs_last_' + user.uid); await signOut(auth); location.reload(); };
+  m.querySelector('#acOut').onclick = logout;
+}
+/* Abmelden: Anmeldung beenden und die Offline-Kopie der Familiendaten in diesem Browser löschen */
+let signingOut = false;
+async function logout(){
+  signingOut = true; closeModal();
+  openModal('<h2>Abmelden…</h2><p>Die Familiendaten werden von diesem Gerät entfernt.</p>');
+  try { localStorage.removeItem('fs_last_' + user.uid); localStorage.removeItem('fs_email'); } catch(_){}
+  try { closeTree(); } catch(_){}
+  await signOut(auth).catch(() => {});
+  let ok = SHARED;
+  await terminate(db).catch(() => {});
+  // andere offene Tabs laden nach der Abmeldung neu und geben die Datenbank frei, deshalb mehrfach versuchen
+  for (let i = 0; i < 8 && !ok; i++){
+    try { await clearIndexedDbPersistence(db); ok = true; } catch(_){ await new Promise(r => setTimeout(r, 500)); }
+  }
+  if (!ok) alert('Abgemeldet. Die Offline-Kopie konnte nicht vollständig gelöscht werden, weil der Stammbaum noch in einem anderen Fenster geöffnet ist. Bitte alle Fenster schließen und dich dort ebenfalls abmelden.');
+  try { sessionStorage.removeItem('fs_shared'); } catch(_){}
+  location.reload();
 }
 
 /* ---------- Familien ---------- */
@@ -430,6 +463,8 @@ async function join(treeId, code){
 }
 
 /* Hinweisbox oben im Seitenpanel */
+// Zeitpunkt der letzten Änderung (von irgendeinem Mitglied), für die Sicherungs-Erinnerung
+Cloud.updatedMs = () => meta && meta.updatedAt && meta.updatedAt.toMillis ? meta.updatedAt.toMillis() : 0;
 Cloud.decoratePanel = () => {
   if (selected || group.size) return;
   if (!Cloud.active){

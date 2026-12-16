@@ -227,9 +227,10 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
     <div class="menu" id="mFile"><button class="btn" data-menu aria-haspopup="menu" aria-expanded="false" title="Neu, Öffnen, Sichern, Vorlagen">Datei <span class="car">▾</span></button>
       <div class="pop" role="menu" hidden>
         <button role="menuitem" id="bNew">Neuer Stammbaum…</button>
-        <button role="menuitem" id="bOpen">Öffnen… <small>.json oder .html</small></button>
+        <button role="menuitem" id="bOpen">Öffnen / Importieren… <small>.json, .html, .ged</small></button>
         <button role="menuitem" id="bSaved">Gespeicherte Stände…</button>
-        <button role="menuitem" id="bSave">Sicherung speichern <small>.json</small></button>
+        <button role="menuitem" id="bSave">Sicherungskopie speichern <small>alle Daten + Fotos</small></button>
+        <button role="menuitem" id="bGed">Als GEDCOM exportieren <small>.ged, für andere Programme</small></button>
         <hr>
         <button role="menuitem" id="bTpl">Vorlage einfügen… <small>leere Platzhalter</small></button>
         <button role="menuitem" id="bPhotos">Fotos verteilen… <small>viele auf einmal</small></button>
@@ -269,7 +270,7 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
 </div>
 <div id="modalRoot"></div>
 <div id="printRoot"></div>
-<input type="file" id="fileOpen" class="vh" accept=".json,.html,.htm,application/json,text/html">
+<input type="file" id="fileOpen" class="vh" accept=".json,.html,.htm,.ged,application/json,text/html">
 <input type="file" id="photoInput" class="vh" accept="image/*">
 <input type="file" id="multiPhoto" class="vh" accept="image/*" multiple>
 <script id="embedded-data" type="application/json"></script>
@@ -423,6 +424,38 @@ function applyDims(){
   }
 }
 
+/* ---------- Sicherungskopie (Datei mit allen Daten und Fotos) und wöchentliche Erinnerung ---------- */
+const BK_DAYS = 7;
+const bkId = () => CLOUD() && window.Cloud.treeId ? 'c_' + window.Cloud.treeId : S.treeId;
+const lsGet = k => { try { return +(localStorage.getItem(k) || 0); } catch(_){ return 0; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch(_){} };
+// Ausgangspunkt der Erinnerung: letzte Sicherung, sonst der erste Kontakt mit diesem Stammbaum auf diesem Gerät
+function bkBase(){ const id = bkId(); let b = lsGet('fs_bk_' + id); if (!b){ b = lsGet('fs_bk0_' + id); if (!b){ b = Date.now(); lsSet('fs_bk0_' + id, b); } } return b; }
+function markChanged(){ if (S) lsSet('fs_chg_' + bkId(), Date.now()); }
+function lastChange(){ return Math.max(lsGet('fs_chg_' + bkId()), CLOUD() && window.Cloud.updatedMs ? window.Cloud.updatedMs() : 0); }
+function backupDue(){
+  if (!S || Object.keys(S.persons).length < 3) return false;
+  const base = bkBase(), now = Date.now(), week = BK_DAYS * 864e5;
+  return now - base > week && lastChange() > base && now - lsGet('fs_bksn_' + bkId()) > week;
+}
+function saveBackup(){
+  const data = serialize(), day = new Date().toISOString().slice(0, 10), np = Object.keys(data.photos).length;
+  download(fname() + '_Sicherung_' + day + '.json', new Blob([JSON.stringify(data, null, 1)], {type:'application/json'}));
+  lsSet('fs_bk_' + bkId(), Date.now());
+  status(`Sicherungskopie gespeichert ✓ (${Object.keys(data.persons).length} Personen, ${np} Foto${np === 1 ? '' : 's'})`);
+  if (!selected && group.size < 2) renderPanel();
+}
+function backupHTML(){
+  const real = lsGet('fs_bk_' + bkId());
+  const due = backupDue() ? `<div class="cloudbox localbox">💾 <b>Zeit für eine Sicherungskopie</b><br><small>${real ? 'Die letzte ist über eine Woche alt' : 'Es gibt noch keine'}, seitdem wurde etwas geändert. Die Datei enthält alle Personen und Fotos und lässt sich über „Datei → Öffnen“ wiederherstellen.</small><br>
+    <button class="btn small primary" id="bkNow">Sicherungskopie speichern</button><button class="btn small" id="bkLater">In einer Woche erinnern</button></div>` : '';
+  return { due, line:`<p class="hint-s">Letzte Sicherungskopie: ${real ? fmtTime(real) : 'noch keine'} · <a href="#" id="bkLink">jetzt sichern</a></p>` };
+}
+function bindBackup(el){
+  const go = e => { if (e) e.preventDefault(); saveBackup(); };
+  ['#bkNow', '#bkLink'].forEach(s => { const b = el.querySelector(s); if (b) b.onclick = go; });
+  const l = el.querySelector('#bkLater'); if (l) l.onclick = () => { lsSet('fs_bksn_' + bkId(), Date.now()); renderPanel(); };
+}
 /* ---------- Speichern / Laden ---------- */
 function serialize(){
   const used = {};
@@ -431,6 +464,7 @@ function serialize(){
 }
 let saveTimer = null, lastSaved = 0;
 function save(){
+  markChanged();
   if (CLOUD()){ window.Cloud.changed(); return; }
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -1349,10 +1383,10 @@ function renderPanel0(){
     return;
   }
   if (!selected || !S.persons[selected]){
-    const n = Object.keys(S.persons).length, gens = new Set(Object.values(layout.gen)).size;
-    el.innerHTML = `<h2>${esc(S.title)}</h2>
+    const n = Object.keys(S.persons).length, gens = new Set(Object.values(layout.gen)).size, bk = backupHTML();
+    el.innerHTML = `${bk.due}<h2>${esc(S.title)}</h2>
       <div class="stat"><div><b>${n}</b><span>Personen</span></div><div><b>${gens}</b><span>Generationen</span></div><div><b>${S.unions.filter(u => u.partners.length === 2).length}</b><span>Beziehungen</span></div></div>
-      <p class="hint-s">Zuletzt gespeichert: <span id="lastSaved">${fmtTime(lastSaved)}</span></p>
+      ${CLOUD() ? '' : `<p class="hint-s">Zuletzt gespeichert: <span id="lastSaved">${fmtTime(lastSaved)}</span></p>`}${bk.line}
       <div class="addgrid" style="margin-top:10px"><button class="btn" id="pFit">⤢ Alles anzeigen</button><button class="btn" data-go="${S.rootId}">★ Zur Wurzelperson</button></div>
       <h3>Karten</h3>${displaySettingsHTML()}
       <p class="hint-s">Größere Fotos eignen sich für den Druck auf A3 / A2. Im PDF-Dialog siehst du, wie groß Fotos und Schrift auf dem Papier werden.</p>
@@ -1360,7 +1394,7 @@ function renderPanel0(){
       <div class="dz"><button class="btn" id="pHelp">? Hilfe &amp; Tastenkürzel</button></div>`;
     bindSettings(el);
     el.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { select(c.dataset.go); centerOn(c.dataset.go); });
-    $('#pFit').onclick = () => fitView(true);
+    $('#pFit').onclick = () => fitView(true); bindBackup(el);
     $('#pHelp').onclick = openHelp;
     return;
   }
@@ -1724,13 +1758,141 @@ async function openSavedDialog(){
   m.querySelectorAll('.savedrow').forEach(b => b.onclick = () => { const d = trees[+b.dataset.i]; closeModal(); load(d); save(); fullRender(false); fitView(); status('Gespeicherten Stand geöffnet ✓'); });
 }
 
+/* ---------- GEDCOM 5.5.1 (Austauschformat für Stammbaum-Programme) ---------- */
+const GMON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+/* deutsches Datum → GEDCOM-Datum; unbekannte Schreibweisen als Datumstext „(…)“ */
+function toGedDate(t){
+  t = String(t || '').trim(); if (!t) return '';
+  const orig = t; let pre = '', m;
+  const q = t.match(/^(ca\.?|circa|um|etwa|ungefähr|geschätzt|vor|nach)\s+/i);
+  if (q){ const w = q[1].toLowerCase(); pre = w === 'vor' ? 'BEF ' : w === 'nach' ? 'AFT ' : 'ABT '; t = t.slice(q[0].length).trim(); }
+  const mon = s => { const k = s.toLowerCase().slice(0, 4); for (const a in MON_AB) if (k.startsWith(a)) return MON_AB[a]; return 0; };
+  let r = '';
+  if ((m = t.match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})$/)) && +m[2] >= 1 && +m[2] <= 12) r = `${+m[1]} ${GMON[m[2] - 1]} ${m[3]}`;
+  else if ((m = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)) && +m[2] >= 1 && +m[2] <= 12) r = `${+m[3]} ${GMON[m[2] - 1]} ${m[1]}`;
+  else if ((m = t.match(/^(\d{1,2})[.\/](\d{4})$/)) && +m[1] >= 1 && +m[1] <= 12) r = `${GMON[m[1] - 1]} ${m[2]}`;
+  else if ((m = t.match(/^(?:(\d{1,2})\.?\s+)?([A-Za-zÄÖÜäöü]{3,})\.?\s+(\d{4})$/)) && mon(m[2])) r = (m[1] ? +m[1] + ' ' : '') + GMON[mon(m[2]) - 1] + ' ' + m[3];
+  else if ((m = t.match(/^(\d{3,4})$/))) r = m[1];
+  return r ? pre + r : '(' + orig.replace(/[()]/g, '') + ')';
+}
+/* GEDCOM-Datum → deutsche Schreibweise, die die App versteht */
+function fromGedDate(t){
+  t = String(t || '').trim(); if (!t) return '';
+  const ph = t.match(/\(([^)]*)\)/); if (/^INT\b/i.test(t) && ph) return ph[1].trim();
+  if (/^\(.*\)$/.test(t)) return t.slice(1, -1).trim();
+  const one = s => {
+    s = s.trim().replace(/^@#D[^@]*@\s*/, ''); let m;
+    if ((m = s.match(/^(\d{1,2})\s+([A-Z]{3})\s+(\d{3,4})$/i)) && GMON.includes(m[2].toUpperCase())) return `${String(+m[1]).padStart(2, '0')}.${String(GMON.indexOf(m[2].toUpperCase()) + 1).padStart(2, '0')}.${m[3]}`;
+    if ((m = s.match(/^([A-Z]{3})\s+(\d{3,4})$/i)) && GMON.includes(m[1].toUpperCase())) return `${String(GMON.indexOf(m[1].toUpperCase()) + 1).padStart(2, '0')}.${m[2]}`;
+    return s;
+  };
+  let m;
+  if ((m = t.match(/^BET\s+(.+?)\s+AND\s+(.+)$/i))) return `zw. ${one(m[1])} und ${one(m[2])}`;
+  if ((m = t.match(/^FROM\s+(.+?)\s+TO\s+(.+)$/i))) return `${one(m[1])} bis ${one(m[2])}`;
+  if ((m = t.match(/^(ABT|EST|CAL|BEF|AFT|FROM|TO)\s+(.+)$/i))) return ({ABT:'ca. ', EST:'ca. ', CAL:'ca. ', BEF:'vor ', AFT:'nach ', FROM:'ab ', TO:'bis '})[m[1].toUpperCase()] + one(m[2]);
+  return one(t);
+}
+function toGedcom(){
+  const out = [], line = (lv, tag, val) => {
+    val = val == null ? '' : String(val).replace(/\r/g, '');
+    const parts = val.split('\n');
+    parts.forEach((p, i) => {
+      // lange Zeilen mit CONC aufteilen (GEDCOM erlaubt höchstens 255 Zeichen je Zeile)
+      const chunks = p.match(/[\s\S]{1,200}/g) || [''];
+      chunks.forEach((c, j) => out.push(i === 0 && j === 0 ? `${lv} ${tag}${c ? ' ' + c : ''}` : `${lv + 1} ${j === 0 ? 'CONT' : 'CONC'}${c ? ' ' + c : ''}`));
+    });
+  };
+  const d = new Date(), P = S.persons, ids = Object.keys(P), xi = {}, fams = S.unions.filter(u => u.partners.length || u.children.length), xf = {};
+  ids.forEach((id, i) => xi[id] = `@I${i + 1}@`); fams.forEach((u, i) => xf[u.id] = `@F${i + 1}@`);
+  line(0, 'HEAD'); line(1, 'SOUR', 'FAMILIENSTAMMBAUM'); line(2, 'NAME', 'Familienstammbaum'); line(1, 'DATE', `${d.getDate()} ${GMON[d.getMonth()]} ${d.getFullYear()}`);
+  line(1, 'GEDC'); line(2, 'VERS', '5.5.1'); line(2, 'FORM', 'LINEAGE-LINKED'); line(1, 'CHAR', 'UTF-8'); line(1, 'NOTE', S.title || 'Stammbaum');
+  ids.forEach(id => {
+    const p = P[id], nm = String(p.name || '').trim().replace(/\//g, ''), w = nm.split(/\s+/), sur = w.length > 1 ? w.pop() : '', giv = w.join(' ');
+    line(0, xi[id] + ' INDI');
+    line(1, 'NAME', sur ? `${giv} /${sur}/` : nm); if (giv) line(2, 'GIVN', giv); if (sur) line(2, 'SURN', sur);
+    line(1, 'SEX', ({m:'M', f:'F'})[p.gender] || 'U');
+    if (p.birth || p.birthPlace){ line(1, 'BIRT'); if (p.birth) line(2, 'DATE', toGedDate(p.birth)); if (p.birthPlace) line(2, 'PLAC', p.birthPlace); }
+    if (p.death){ const dd = String(p.death).trim(); if (/^[?†+x✝]*$/i.test(dd) || /^(ja|verstorben)$/i.test(dd)) line(1, 'DEAT', 'Y'); else { line(1, 'DEAT'); line(2, 'DATE', toGedDate(dd)); } }
+    if (p.notes) line(1, 'NOTE', p.notes);
+    fams.filter(u => u.children.includes(id)).forEach(u => line(1, 'FAMC', xf[u.id]));
+    fams.filter(u => u.partners.includes(id)).forEach(u => line(1, 'FAMS', xf[u.id]));
+  });
+  fams.forEach(u => {
+    line(0, xf[u.id] + ' FAM');
+    let [a, b] = u.partners;
+    if (a && b && P[a].gender === 'f' && P[b].gender !== 'f') [a, b] = [b, a];
+    if (a && !b && P[a].gender === 'f'){ line(1, 'WIFE', xi[a]); a = null; }
+    if (a) line(1, 'HUSB', xi[a]); if (b) line(1, 'WIFE', xi[b]);
+    u.children.forEach(c => line(1, 'CHIL', xi[c]));
+    if (u.partners.length === 2){
+      if (['married', 'divorced', 'widowed'].includes(u.type) || u.married){ line(1, 'MARR', u.married ? '' : 'Y'); if (u.married) line(2, 'DATE', toGedDate(u.married)); }
+      if (u.type === 'divorced') line(1, 'DIV', 'Y');
+      if (u.type === 'engaged') line(1, 'ENGA', 'Y');
+      if (u.type !== 'married') line(1, '_TYPE', u.type);
+    }
+  });
+  line(0, 'TRLR');
+  return out.join('\r\n') + '\r\n';
+}
+/* GEDCOM-Text → Stammbaum im Format der App (wie eine .json-Sicherung) */
+function fromGedcom(txt){
+  const recs = {}, order = []; let rec = null, stack = [];
+  txt.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/).forEach(raw => {
+    const m = raw.match(/^\s*(\d+)\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$/); if (!m) return;
+    const lv = +m[1], node = {tag:m[3].toUpperCase(), val:m[4] || '', kids:[]};
+    if (lv === 0){ rec = m[2] ? {id:m[2], ...node} : null; stack = rec ? [rec] : []; if (rec){ recs[rec.id] = rec; order.push(rec); } return; }
+    if (!rec || lv > stack.length) return;
+    const parent = stack[lv - 1];
+    if (node.tag === 'CONT'){ parent.val += '\n' + node.val; return; }
+    if (node.tag === 'CONC'){ parent.val += node.val; return; }
+    parent.kids.push(node); stack.length = lv; stack.push(node);
+  });
+  const sub = (n, tag) => n.kids.find(k => k.tag === tag), subs = (n, tag) => n.kids.filter(k => k.tag === tag);
+  const noteText = n => n.val.startsWith('@') && recs[n.val] ? recs[n.val].val : n.val;
+  const persons = {}, unions = [], map = {};
+  order.filter(r => r.tag === 'INDI').forEach(r => {
+    const id = uid('p'); map[r.id] = id;
+    const nm = sub(r, 'NAME');
+    let name = nm ? nm.val.replace(/\//g, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (!name && nm) name = [sub(nm, 'GIVN'), sub(nm, 'SURN')].filter(Boolean).map(x => x.val).join(' ');
+    const ev = tags => { for (const t of tags){ const e = sub(r, t); if (e) return e; } return null; };
+    const b = ev(['BIRT']), bap = !b && ev(['CHR', 'BAPM']), de = ev(['DEAT']), bu = !de && ev(['BURI', 'CREM']);
+    const dt = e => e && sub(e, 'DATE') ? fromGedDate(sub(e, 'DATE').val) : '';
+    let birth = dt(b); if (!birth && bap && dt(bap)) birth = 'getauft ' + dt(bap);
+    let death = dt(de) || (bu && dt(bu) ? 'begr. ' + dt(bu) : ''); if (!death && (de || bu)) death = '?';
+    const plc = e => e && sub(e, 'PLAC') ? sub(e, 'PLAC').val.trim() : '';
+    const sx = (sub(r, 'SEX') || {val:''}).val.trim().toUpperCase();
+    persons[id] = {id, name:(name || 'Unbekannt').slice(0, 200), gender:sx === 'M' ? 'm' : sx === 'F' ? 'f' : '', birth:birth.slice(0, 100), death:death.slice(0, 100),
+      birthPlace:(plc(b) || plc(bap)).slice(0, 200), notes:subs(r, 'NOTE').map(noteText).filter(Boolean).join('\n').slice(0, 5000), photo:null, dx:0, dy:0};
+  });
+  order.filter(r => r.tag === 'FAM').forEach(r => {
+    const ref = t => subs(r, t).map(n => map[n.val.trim()]).filter(Boolean);
+    const partners = [...ref('HUSB'), ...ref('WIFE')].slice(0, 2), children = ref('CHIL').filter(c => !partners.includes(c));
+    if (!partners.length && !children.length) return;
+    const ty = sub(r, '_TYPE'), marr = sub(r, 'MARR');
+    let type = ty && REL[ty.val.trim()] ? ty.val.trim() : sub(r, 'DIV') ? 'divorced' : marr ? 'married' : sub(r, 'ENGA') ? 'engaged' : 'married';
+    unions.push({id:uid('u'), partners, children, type, married:marr && sub(marr, 'DATE') ? fromGedDate(sub(marr, 'DATE').val) : '', color:''});
+  });
+  const ids = Object.keys(persons); if (!ids.length) throw new Error('keine Personen');
+  // Wurzel: Person ohne Eltern mit den meisten Nachkommen
+  const kidsOf = {}; unions.forEach(u => u.partners.forEach(p => (kidsOf[p] = kidsOf[p] || []).push(...u.children)));
+  const hasPar = new Set(unions.flatMap(u => u.children));
+  const desc = id => { const seen = new Set(), st = [id]; while (st.length){ (kidsOf[st.pop()] || []).forEach(c => { if (!seen.has(c)){ seen.add(c); st.push(c); } }); } return seen.size; };
+  let root = ids[0], best = -1;
+  ids.filter(id => !hasPar.has(id)).forEach(id => { const n = desc(id); if (n > best){ best = n; root = id; } });
+  return {title:'', rootId:root, persons, unions, settings:{}, photos:{}, app:'familienstammbaum', version:1};
+}
 /* ---------- Export / Import ---------- */
 const fname = () => (S.title || 'Stammbaum').replace(/[^\wäöüÄÖÜß\- ]/g, '').trim().replace(/\s+/g, '_') || 'Stammbaum';
 function download(name, blob){
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
-$('#bSave').onclick = () => { download(fname() + '.json', new Blob([JSON.stringify(serialize(), null, 1)], {type:'application/json'})); status('Datei gespeichert ✓'); };
+$('#bSave').onclick = () => saveBackup();
+$('#bGed').onclick = () => {
+  download(fname() + '.ged', new Blob([toGedcom()], {type:'text/plain;charset=utf-8'}));
+  status(`GEDCOM exportiert ✓ (${Object.keys(S.persons).length} Personen, ohne Fotos und Layout)`);
+};
 $('#bShare').onclick = () => {
   const json = JSON.stringify(serialize()).replace(/</g, '\\u003c');
   const html = INITIAL_HTML.replace(/(<script id="embedded-data" type="application\/json">)[\s\S]*?(<\/script>)/, (m, a, b) => a + json + b);
@@ -1824,8 +1986,15 @@ $('#fileOpen').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   let data;
   try {
-    const txt = await f.text();
-    if (/^\s*</.test(txt)){ const mm = txt.match(/<script id="embedded-data" type="application\/json">([\s\S]*?)<\/script>/); data = JSON.parse(mm[1]); }
+    const buf = await f.arrayBuffer();
+    // GEDCOM-Dateien sind oft nicht UTF-8 (ältere Programme): dann als Windows-Zeichensatz lesen
+    let txt; try { txt = new TextDecoder('utf-8', {fatal:true}).decode(buf); } catch(_){ txt = new TextDecoder('windows-1252').decode(buf); }
+    if (/^\uFEFF?\s*0\s+HEAD\b/.test(txt)){
+      data = fromGedcom(txt);
+      data.title = f.name.replace(/\.ged(com)?$/i, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Importierter Stammbaum';
+      if (!(CLOUD() || (window.Cloud && window.Cloud.signedIn)) && !confirm(`GEDCOM-Datei mit ${Object.keys(data.persons).length} Personen und ${data.unions.length} Familien importieren?\n\nEs wird ein neuer Stammbaum „${data.title}“ angelegt, der aktuelle bleibt erhalten.`)) return;
+    }
+    else if (/^\s*</.test(txt)){ const mm = txt.match(/<script id="embedded-data" type="application\/json">([\s\S]*?)<\/script>/); data = JSON.parse(mm[1]); }
     else data = JSON.parse(txt);
     if (!data || !data.persons || !data.rootId) throw new Error();
   } catch(_){ alert('Die Datei enthält keinen gültigen Stammbaum.'); return; }
