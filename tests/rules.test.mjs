@@ -191,7 +191,7 @@ test('Neue Familie nur mit Freigabe durch einen Admin', async () => {
   await assertFails(setDoc(doc(editor(), 'trees/e1'), tree));
   await assertFails(updateDoc(doc(editor(), AP), {status:'used', tree:'e1'}));
   // Freigabe für eine Familie, in der jemand anderes Verwalter ist: verboten
-  const b0 = writeBatch(editor()); b0.set(doc(editor(), 'trees/e0'), {...tree, ownerIds:['ed', 'evil']}); b0.update(doc(editor(), AP), {status:'used', tree:'e0'});
+  const edb = editor(), b0 = writeBatch(edb); b0.set(doc(edb, 'trees/e0'), {...tree, ownerIds:['ed', 'evil']}); b0.update(doc(edb, AP), {status:'used', tree:'e0'});
   await assertFails(b0.commit());
   await assertSucceeds(create(editor(), 'e1'));
   // zweite Familie mit derselben Freigabe: verboten
