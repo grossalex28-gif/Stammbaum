@@ -387,7 +387,7 @@ async function openMembers(){
   if (owner){ try { invites = (await getDocs(collection(db, 'trees', id, 'invites'))).docs.filter(d => d.data().expires.toMillis() > Date.now()); } catch(_){} }
   const mem = Object.entries(meta.members || {}).sort((a, b) => (a[1].role === 'owner' ? -1 : 0) - (b[1].role === 'owner' ? -1 : 0));
   const m = openModal(`<h2>Mitglieder von „${esc(meta.title || '')}“</h2>
-    ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekannt')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}<br><small>${esc(e.email || '')}</small></div>
+    ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekanntes Konto')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}${e.name && e.email ? `<br><small>${esc(e.email)}</small>` : ''}</div>
       ${owner && e.role !== 'owner' ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option></select><button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>` : `<small>${ROLE[e.role] || ''}</small>`}</div>`).join('')}
     ${owner ? `<h3>Jemanden einladen</h3>
       <p class="hint-s">Erstelle einen Einladungslink und schicke ihn z. B. per WhatsApp oder E-Mail. Wer ihn öffnet, meldet sich an und ist dann Mitglied. Der Link gilt 14 Tage.</p>

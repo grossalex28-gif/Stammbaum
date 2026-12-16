@@ -34,7 +34,9 @@ header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:8px 12px;
 .cloudbox .btn{margin:8px 6px 0 0}
 .cloudbox.localbox{background:#fbf3e4;border-color:#ecd7b0}
 .memrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
-.memrow .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.memrow .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
+.modal .memrow select{width:auto;flex:none;margin-top:0;padding:6px 8px}
+@media (max-width:480px){.memrow{flex-wrap:wrap}.memrow .who{flex-basis:100%}}
 .memrow small{color:var(--muted)}
 .linkbox{display:flex;gap:6px;margin-top:8px}.linkbox input{flex:1;min-width:0}
 body.readonly #bUndo,body.readonly #bRedo{display:none}
