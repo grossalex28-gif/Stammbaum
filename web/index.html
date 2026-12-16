@@ -32,6 +32,7 @@ header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:8px 12px;
 #stage.panning{cursor:grabbing}
 .cloudbox{background:#eef4ea;border:1px solid #d3e2c8;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13.5px;line-height:1.45}
 .cloudbox .btn{margin:8px 6px 0 0}
+.cloudbox.localbox{background:#fbf3e4;border-color:#ecd7b0}
 .memrow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
 .memrow .who{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .memrow small{color:var(--muted)}
@@ -248,6 +249,8 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
     <input id="search" type="search" list="names" placeholder="Person suchen…" autocomplete="off" title="Person suchen (Strg+F)"><datalist id="names"></datalist>
     <div class="menu" id="mShare"><button class="btn primary" data-menu aria-haspopup="menu" aria-expanded="false" title="Weitergeben, PDF und Bild">⤴ Teilen <span class="car">▾</span></button>
       <div class="pop right" role="menu" hidden>
+        <button role="menuitem" id="bMembers" hidden>Personen einladen &amp; Zugriffe… <small>Online-Familie</small></button>
+        <hr id="bMembersSep" hidden>
         <button role="menuitem" id="bShare">Als HTML-Datei teilen <small>App + Daten in einer Datei</small></button>
         <button role="menuitem" id="bPrint">PDF / Drucken… <small>A4 bis A0</small></button>
         <button role="menuitem" id="bPng">Als Bild <small>PNG</small></button>
@@ -1668,6 +1671,7 @@ $('#bShare').onclick = () => {
 };
 $('#bOpen').onclick = () => $('#fileOpen').click();
 $('#bSaved').onclick = openSavedDialog;
+$('#bMembers').onclick = () => window.Cloud && window.Cloud.shareClick && window.Cloud.shareClick();
 $('#bFit').onclick = () => fitView(true);
 $('#bRoot').onclick = () => { if (S && S.rootId){ select(S.rootId); centerOn(S.rootId); } };
 $('#bHelp').onclick = () => openHelp();
@@ -1684,7 +1688,14 @@ document.querySelectorAll('.menu').forEach(m => {
   btn.addEventListener('click', e => {
     if (openMenuEl === m){ closeMenus(); return; }
     closeMenus();
-    if (m.id === 'mFile') $('#bSaved').hidden = CLOUD();
+    const online = CLOUD() || !!(window.Cloud && window.Cloud.signedIn);
+    if (m.id === 'mFile') $('#bSaved').hidden = online;
+    if (m.id === 'mShare'){
+      const c = window.Cloud, show = !!(c && c.configured);
+      $('#bMembers').hidden = $('#bMembersSep').hidden = !show;
+      if (show) $('#bMembers').innerHTML = c.active ? (c.role === 'owner' ? 'Personen einladen &amp; Zugriffe… <small>Link erstellen, Rechte ändern</small>' : 'Mitglieder… <small>wer Zugriff hat</small>')
+        : c.signedIn ? 'Online-Familie öffnen oder anlegen… <small>zum Einladen nötig</small>' : 'Online teilen… <small>Anmeldung nötig</small>';
+    }
     pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); openMenuEl = m;
     const r = btn.getBoundingClientRect(), pw = pop.offsetWidth;
     const left = pop.classList.contains('right') ? r.right - pw : r.left;
@@ -1749,11 +1760,11 @@ $('#fileOpen').onchange = async e => {
     else data = JSON.parse(txt);
     if (!data || !data.persons || !data.rootId) throw new Error();
   } catch(_){ alert('Die Datei enthält keinen gültigen Stammbaum.'); return; }
-  if (CLOUD()) return window.Cloud.importFamily(data);
+  if (CLOUD() || (window.Cloud && window.Cloud.signedIn)) return window.Cloud.importFamily(data);
   closeModal(); load(data); save(); fullRender(false); fitView();
 };
 $('#bNew').onclick = () => {
-  if (CLOUD()) return window.Cloud.openFamilies();
+  if (CLOUD() || (window.Cloud && window.Cloud.signedIn)) return window.Cloud.openFamilies();
   if (S && !confirm('Neuen, leeren Stammbaum beginnen?\n\nDer aktuelle bleibt in diesem Browser gespeichert, ist danach aber nur über eine gespeicherte Datei wieder erreichbar. Tipp: vorher „Speichern“ oder „Als HTML teilen“.')) return;
   showWelcome();
 };

@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, query, where, writeBatch, Timestamp, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
+import { doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, collection, query, where, writeBatch, Timestamp, serverTimestamp, arrayUnion, arrayRemove, deleteField } from 'firebase/firestore';
 
 let env;
 const ME = {email:'owner@example.com', email_verified:true}, ED = {email:'ed@example.com', email_verified:true}, VI = {email:'vi@example.com', email_verified:true}, EVIL = {email:'evil@example.com', email_verified:true};
@@ -14,6 +14,8 @@ const viewer = () => env.authenticatedContext('vi', VI).firestore();
 const evil = () => env.authenticatedContext('evil', EVIL).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
 const CODE_E = 'inviteEditorCode_abcdefgh123', CODE_V = 'inviteViewerCode_abcdefgh456';
+/* Beitritt wie in der App: joins/{uid} mit Code + Eintrag als Mitglied in einem Schreibvorgang */
+const join = (fsdb, uid, role, email, code) => { const b = writeBatch(fsdb); b.set(doc(fsdb, 'trees/t1/joins/' + uid), {code, at:serverTimestamp()}); b.update(doc(fsdb, 'trees/t1'), {['members.' + uid]:{role, name:'X', email}, memberIds:arrayUnion(uid)}); return b.commit(); };
 const person = (name) => ({name, gender:'m', birth:'01.01.1950', death:'', birthPlace:'', notes:'', photo:null, dx:0, dy:0});
 
 before(async () => {
@@ -48,14 +50,30 @@ test('Fremde sehen nichts', async () => {
   // sich ohne Einladung selbst eintragen
   await assertFails(updateDoc(doc(e, 'trees/t1'), {'members.evil':{role:'owner', name:'E', email:''}, memberIds:arrayUnion('evil')}));
   await assertFails(updateDoc(doc(e, 'trees/t1'), {'members.evil':{role:'editor', name:'E', email:''}, memberIds:arrayUnion('evil'), joinCode:'falscherCode_123456789012'}));
+  await assertFails(join(e, 'evil', 'editor', 'evil@example.com', 'falscherCode_123456789012'));
+  // alter Weg (Code im Familien-Dokument) funktioniert nicht mehr, auch mit echtem Code
+  await assertFails(updateDoc(doc(e, 'trees/t1'), {'members.evil':{role:'viewer', name:'E', email:'evil@example.com'}, memberIds:arrayUnion('evil'), joinCode:CODE_V}));
+  // Beitrittsnachweis ohne Beitritt anlegen
+  await assertFails(setDoc(doc(e, 'trees/t1/joins/evil'), {code:CODE_V, at:serverTimestamp()}));
   await assertFails(setDoc(doc(e, 'trees/t1/persons/px'), person('Hacker')));
 });
 
 test('Beitritt per Einladung mit der eingeladenen Rolle', async () => {
   // mit Viewer-Code als Bearbeiter beitreten: verboten
-  await assertFails(updateDoc(doc(viewer(), 'trees/t1'), {'members.vi':{role:'editor', name:'V', email:'vi@example.com'}, memberIds:arrayUnion('vi'), joinCode:CODE_V}));
-  await assertSucceeds(updateDoc(doc(viewer(), 'trees/t1'), {'members.vi':{role:'viewer', name:'V', email:'vi@example.com'}, memberIds:arrayUnion('vi'), joinCode:CODE_V}));
-  await assertSucceeds(updateDoc(doc(editor(), 'trees/t1'), {'members.ed':{role:'editor', name:'E', email:'ed@example.com'}, memberIds:arrayUnion('ed'), joinCode:CODE_E}));
+  await assertFails(join(viewer(), 'vi', 'editor', 'vi@example.com', CODE_V));
+  // fremde E-Mail-Adresse in der Mitgliederliste vortäuschen: verboten
+  await assertFails(join(viewer(), 'vi', 'viewer', 'owner@example.com', CODE_V));
+  await assertSucceeds(join(viewer(), 'vi', 'viewer', 'vi@example.com', CODE_V));
+  await assertSucceeds(join(editor(), 'ed', 'editor', 'ed@example.com', CODE_E));
+  // Einladungscodes sind für andere Mitglieder unsichtbar, der Verwalter sieht sie
+  const t = await assertSucceeds(getDoc(doc(viewer(), 'trees/t1')));
+  assert.equal(t.data().joinCode, undefined);
+  await assertFails(getDoc(doc(viewer(), 'trees/t1/joins/ed')));
+  await assertFails(getDocs(collection(viewer(), 'trees/t1/joins')));
+  await assertSucceeds(getDoc(doc(viewer(), 'trees/t1/joins/vi')));
+  await assertSucceeds(getDocs(collection(owner(), 'trees/t1/joins')));
+  // Mitglied kann seinen Nachweis nicht nachträglich ändern
+  await assertFails(setDoc(doc(viewer(), 'trees/t1/joins/vi'), {code:CODE_E, at:serverTimestamp()}));
   const m = await assertSucceeds(getDocs(query(collection(viewer(), 'trees'), where('memberIds', 'array-contains', 'vi'))));
   assert.equal(m.size, 1);
 });
@@ -91,7 +109,9 @@ test('Verwalter verwaltet Rollen, Mitglieder können austreten', async () => {
   await assertFails(updateDoc(doc(owner(), 'trees/t1'), {'members.owner':deleteField(), memberIds:arrayRemove('owner')}));
   // abgelaufene Einladung
   await assertSucceeds(setDoc(doc(owner(), 'trees/t1/invites/expiredCode_xxxxxxxxxxxx'), {role:'editor', expires:Timestamp.fromMillis(Date.now() - 1000), createdBy:'owner'}));
-  await assertFails(updateDoc(doc(evil(), 'trees/t1'), {'members.evil':{role:'editor', name:'E', email:''}, memberIds:arrayUnion('evil'), joinCode:'expiredCode_xxxxxxxxxxxx'}));
+  await assertFails(join(evil(), 'evil', 'editor', 'evil@example.com', 'expiredCode_xxxxxxxxxxxx'));
+  // ausgetretenes Mitglied kann mit gültigem Code erneut beitreten
+  await assertSucceeds(join(editor(), 'ed', 'editor', 'ed@example.com', CODE_E));
   await assertFails(deleteDoc(doc(evil(), 'trees/t1')));
   await assertSucceeds(deleteDoc(doc(owner(), 'trees/t1/persons/p1')));
 });

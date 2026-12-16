@@ -35,6 +35,7 @@ service cloud.firestore {
         && request.resource.data.members.keys().hasOnly([request.auth.uid])
         && request.resource.data.members[request.auth.uid].role == 'owner'
         && memberEntryOk(request.resource.data.members[request.auth.uid])
+        && request.resource.data.members[request.auth.uid].email == request.auth.token.email
         && metaOk(request.resource.data);
 
       allow update: if signedIn() && (
@@ -47,7 +48,8 @@ service cloud.firestore {
         || (request.auth.uid in resource.data.memberIds
           && resource.data.members[request.auth.uid].role == 'owner'
           && request.resource.data.members[request.auth.uid].role == 'owner'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy', 'members', 'memberIds'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'rootId', 'settings', 'updatedAt', 'updatedBy', 'members', 'memberIds', 'joinCode'])
+          && !('joinCode' in request.resource.data && request.resource.data.joinCode != resource.data.get('joinCode', null))
           && consistent(request.resource.data)
           && metaOk(request.resource.data))
         // Beitritt mit gültigem Einladungscode
@@ -56,17 +58,21 @@ service cloud.firestore {
         || leave()
       );
 
+      // Beitritt: im selben Schreibvorgang wird joins/{uid} mit dem Einladungscode angelegt.
+      // So steht der Code nie im Familien-Dokument, das alle Mitglieder lesen können.
       function joinWithInvite() {
         let d = request.resource.data;
         let uid = request.auth.uid;
-        let inv = /databases/$(db)/documents/trees/$(t)/invites/$(d.joinCode);
+        let code = getAfter(/databases/$(db)/documents/trees/$(t)/joins/$(uid)).data.code;
+        let inv = /databases/$(db)/documents/trees/$(t)/invites/$(code);
         return verified()
           && !(uid in resource.data.memberIds)
-          && d.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds', 'joinCode'])
+          && d.diff(resource.data).affectedKeys().hasOnly(['members', 'memberIds'])
           && d.members.diff(resource.data.members).affectedKeys().hasOnly([uid])
           && consistent(d)
           && memberEntryOk(d.members[uid])
-          && d.joinCode is string && validId(d.joinCode)
+          && d.members[uid].email == request.auth.token.email
+          && code is string && validId(code)
           && exists(inv)
           && get(inv).data.expires > request.time
           && d.members[uid].role == get(inv).data.role;
@@ -112,6 +118,18 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && request.resource.data.data is string && request.resource.data.data.size() < 900000
           && request.resource.data.data.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$');
+      }
+      // Nachweis, mit welchem Code jemand beigetreten ist: nur für den Verwalter und die Person selbst lesbar
+      match /joins/{u} {
+        allow get: if signedIn() && (request.auth.uid == u || isOwner());
+        allow list, delete: if isOwner();
+        allow create, update: if signedIn() && request.auth.uid == u
+          && request.resource.data.keys().hasOnly(['code', 'at'])
+          && request.resource.data.code is string && validId(request.resource.data.code)
+          && request.resource.data.at == request.time
+          // nur zusammen mit dem eigentlichen Beitritt (vorher kein Mitglied, danach Mitglied)
+          && !(request.auth.uid in get(/databases/$(db)/documents/trees/$(t)).data.memberIds)
+          && request.auth.uid in getAfter(/databases/$(db)/documents/trees/$(t)).data.memberIds;
       }
       match /invites/{code} {
         // Wer den (geheimen, zufälligen) Code kennt, darf genau diese Einladung lesen

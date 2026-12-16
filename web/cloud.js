@@ -40,27 +40,39 @@ function init(){
       .then(() => { localStorage.removeItem('fs_email'); history.replaceState(null, '', appUrl()); })
       .catch(() => alert('Der Anmeldelink ist ungültig oder abgelaufen. Bitte einen neuen anfordern.'));
   }
-  $('#bAccount').onclick = openAccount;
+  Cloud.configured = true;
+  $('#bAccount').onclick = () => user ? openAccount() : showLogin(true);
   onAuthStateChanged(auth, u => {
-    user = u;
-    $('#bAccount').hidden = !u;
-    if (u){ $('#bAccount').textContent = '☁ ' + firstName(u); afterLogin(); }
+    user = u; Cloud.signedIn = !!u;
+    $('#bAccount').hidden = false;
+    $('#bAccount').textContent = u ? '☁ ' + firstName(u) : '☁ Anmelden';
+    $('#bAccount').title = u ? 'Konto, Familien und Mitglieder' : 'Anmelden, um Stammbäume online zu speichern und zu teilen';
+    if (u) afterLogin();
     else { closeTree(); showLogin(); }
   });
 }
+/* Eintrag „Einladen & Zugriffe“ im Teilen-Menü bzw. Hinweis im lokalen Modus */
+Cloud.shareClick = () => Cloud.active ? openMembers() : user ? openFamilies() : showLogin(true);
 const firstName = u => ((u.displayName || u.email || 'Konto').split(/[\s@]/)[0]).slice(0, 18);
 const myEntry = () => ({role:'', name:(user.displayName || '').slice(0, 120), email:(user.email || '').slice(0, 200)});
 
 /* ---------- Anmeldung ---------- */
-function showLogin(){
+async function localInfo(){
+  try { const last = await store.get('last'), d = last && await store.get('tree:' + last); return d && d.persons && d.persons[d.rootId] ? d : null; } catch(_){ return null; }
+}
+/* closable = aus dem lokalen Modus aufgerufen: Schließen führt zurück zum lokalen Stammbaum */
+function showLogin(closable = false){
   const pend = localStorage.getItem('fs_join');
   const m = openModal(`<h2>Familienstammbaum</h2>
     ${pend ? '<p class="info"><b>Du wurdest zu einer Familie eingeladen.</b> Melde dich an, um beizutreten.</p>' : ''}
-    <p>Melde dich an, um eure gemeinsamen Stammbäume zu sehen und zu bearbeiten. Nur Personen, die eingeladen wurden, haben Zugriff auf eine Familie.</p>
+    <p>Melde dich an, um Stammbäume <b>online zu speichern</b> und mit deiner Familie zu teilen. Nur Personen, die du einlädst, haben Zugriff.</p>
     <div class="acts" style="justify-content:flex-start;position:static;margin-top:10px"><button type="button" class="btn primary" id="lgGoogle">Mit Google anmelden</button></div>
     <form id="lgMailF" style="margin-top:16px"><label>Oder Anmeldelink per E-Mail<input type="email" id="lgMail" required placeholder="name@beispiel.de" autocomplete="email" style="display:block;width:100%;margin-top:3px;border:1px solid var(--line);border-radius:7px;padding:7px 9px;font-size:14px"></label>
       <button class="btn" style="margin-top:8px">Link senden</button><p class="hint-s" id="lgMsg"></p></form>
-    <div class="acts"><button type="button" class="btn left" id="lgLocal">Ohne Anmeldung nur auf diesem Gerät</button></div>`, {closable:false});
+    <p class="hint-s" id="lgLocalInfo"></p>
+    <div class="acts">${closable ? '<button type="button" class="btn" data-close>Abbrechen</button>' : '<button type="button" class="btn left" id="lgLocal">Ohne Anmeldung nur auf diesem Gerät</button>'}</div>`, {closable});
+  const cl = m.querySelector('[data-close]'); if (cl) cl.onclick = closeModal;
+  localInfo().then(d => { const el = m.querySelector('#lgLocalInfo'); if (d && el) el.innerHTML = `Auf diesem Gerät gibt es einen nur lokal gespeicherten Stammbaum: <b>${esc(d.title || 'Stammbaum')}</b> (${Object.keys(d.persons).length} Personen). Nach der Anmeldung kannst du ihn als Online-Familie übernehmen.`; });
   m.querySelector('#lgGoogle').onclick = async () => {
     try { await signInWithPopup(auth, new GoogleAuthProvider()); }
     catch(e){
@@ -76,13 +88,17 @@ function showLogin(){
       msg.textContent = 'Link gesendet. Öffne die E-Mail auf diesem Gerät und tippe auf den Link (auch im Spam-Ordner nachsehen).';
     } catch(err){ msg.textContent = 'Konnte keinen Link senden: ' + (err.code || err.message); }
   };
-  m.querySelector('#lgLocal').onclick = () => { closeModal(); Cloud.active = false; window.startLocal(); };
+  const lo = m.querySelector('#lgLocal'); if (lo) lo.onclick = () => { closeModal(); Cloud.active = false; Cloud.localMode = true; window.startLocal(); };
 }
 
 async function afterLogin(){
   closeModal();
   const pend = localStorage.getItem('fs_join');
   if (pend){ localStorage.removeItem('fs_join'); const [t, c] = pend.split('~'); return join(t, c); }
+  // Anmeldung aus dem lokalen Modus: den geöffneten Stand online übernehmen?
+  const wasLocal = Cloud.localMode; Cloud.localMode = false;
+  if (wasLocal && S && !Cloud.active && Object.keys(S.persons).length && confirm(`„${S.title}“ (${Object.keys(S.persons).length} Personen) jetzt als gemeinsame Familie online speichern?\n\nDann kannst du andere einladen. „Abbrechen“ lässt ihn nur auf diesem Gerät.`))
+    return createFamily(serialize());
   const last = localStorage.getItem('fs_last_' + user.uid);
   if (last && await openTree(last, true)) return;
   openFamilies(true);
@@ -95,7 +111,7 @@ function openAccount(){
   m.querySelector('[data-close]').onclick = closeModal;
   m.querySelector('#acFam').onclick = () => openFamilies();
   if (Cloud.active) m.querySelector('#acMem').onclick = openMembers;
-  m.querySelector('#acOut').onclick = async () => { closeModal(); localStorage.removeItem('fs_last_' + user.uid); await signOut(auth); };
+  m.querySelector('#acOut').onclick = async () => { closeModal(); localStorage.removeItem('fs_last_' + user.uid); await signOut(auth); location.reload(); };
 }
 
 /* ---------- Familien ---------- */
@@ -123,7 +139,7 @@ function openNewFamily(){
     <p class="hint-s">Oder einen vorhandenen Stand übernehmen:</p>
     <div class="dz" style="border:none;padding-top:0"><button type="button" class="btn" id="nfFile">Aus Datei (.html / .json)…</button><button type="button" class="btn" id="nfLocal">Aus diesem Browser…</button></div>
     <div class="err"></div>
-    <div class="acts"><button type="button" class="btn" data-back>Zurück</button><button class="btn primary">Anlegen</button></div></form>`);
+    <div class="acts"><button type="button" class="btn" data-back>Zurück</button><button class="btn primary">Anlegen</button></div></form>`, {closable:Cloud.active});
   m.querySelector('[data-back]').onclick = () => openFamilies();
   m.querySelector('#nfFile').onclick = () => $('#fileOpen').click();
   m.querySelector('#nfLocal').onclick = pickLocalState;
@@ -140,7 +156,7 @@ async function pickLocalState(){
   const trees = (await Promise.all(keys.map(k => store.get(k)))).filter(d => d && d.persons && d.persons[d.rootId]);
   const m = openModal(`<h2>Stand aus diesem Browser übernehmen</h2>
     ${trees.length ? trees.map((d, i) => `<button type="button" class="btn savedrow" data-i="${i}" style="display:block;width:100%;text-align:left;margin-top:8px;padding:10px 12px"><b>${esc(d.title || 'Stammbaum')}</b><br><small>${Object.keys(d.persons).length} Personen</small></button>`).join('') : '<p class="empty">In diesem Browser ist kein Stand gespeichert.</p>'}
-    <div class="acts"><button type="button" class="btn" data-back>Zurück</button></div>`);
+    <div class="acts"><button type="button" class="btn" data-back>Zurück</button></div>`, {closable:Cloud.active});
   m.querySelector('[data-back]').onclick = openNewFamily;
   m.querySelectorAll('.savedrow').forEach(b => b.onclick = () => createFamily(trees[+b.dataset.i]));
 }
@@ -349,6 +365,8 @@ async function openMembers(){
     <div class="acts">${owner ? '<button type="button" class="btn danger left" id="mbDel">Familie löschen</button>' : '<button type="button" class="btn danger left" id="mbLeave">Familie verlassen</button>'}<button type="button" class="btn" data-close>Schließen</button></div>`);
   m.querySelector('[data-close]').onclick = closeModal;
   const tref = doc(db, 'trees', id);
+  // alter Einladungscode im Familien-Dokument (frühere Version) entfernen
+  if (owner && meta.joinCode) updateDoc(tref, {joinCode:deleteField()}).catch(() => {});
   m.querySelectorAll('[data-role]').forEach(s => s.onchange = () => updateDoc(tref, {[`members.${s.dataset.role}.role`]:s.value}).then(() => status('Rolle geändert ✓')).catch(e => alert('Fehler: ' + (e.code || e.message))));
   m.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => {
     const e = meta.members[b.dataset.kick];
@@ -384,7 +402,7 @@ async function deleteFamily(id){
   closeModal(); closeTree(); status('Familie wird gelöscht…');
   try {
     const ops = [];
-    for (const sub of ['persons', 'unions', 'photos', 'invites']) (await getDocs(collection(db, 'trees', id, sub))).docs.forEach(d => ops.push([d.ref, null, 1]));
+    for (const sub of ['persons', 'unions', 'photos', 'invites', 'joins']) (await getDocs(collection(db, 'trees', id, sub))).docs.forEach(d => ops.push([d.ref, null, 1]));
     await runOps(ops); await deleteDoc(doc(db, 'trees', id));
     localStorage.removeItem('fs_last_' + user.uid); status('Familie gelöscht');
   } catch(e){ alert('Löschen fehlgeschlagen: ' + (e.code || e.message)); }
@@ -399,7 +417,13 @@ async function join(treeId, code){
       if (await openTree(treeId, true)) return; // schon Mitglied
       alert('Diese Einladung ist abgelaufen oder wurde widerrufen. Bitte um einen neuen Link.'); return openFamilies(true);
     }
-    try { await updateDoc(doc(db, 'trees', treeId), {[`members.${user.uid}`]:{...myEntry(), role:inv.data().role}, memberIds:arrayUnion(user.uid), joinCode:code}); }
+    try {
+      // Code in einem eigenen Dokument (joins/{uid}), das andere Mitglieder nicht lesen können
+      const b = writeBatch(db);
+      b.set(doc(db, 'trees', treeId, 'joins', user.uid), {code, at:serverTimestamp()});
+      b.update(doc(db, 'trees', treeId), {[`members.${user.uid}`]:{...myEntry(), role:inv.data().role}, memberIds:arrayUnion(user.uid)});
+      await b.commit();
+    }
     catch(e){ if (!(await openTree(treeId, true))) throw e; return; }
     if (await openTree(treeId)) status('Willkommen! Du bist jetzt Mitglied (' + ROLE[inv.data().role] + ') ✓');
   } catch(e){ console.error(e); alert('Beitritt nicht möglich: ' + (e.code || e.message)); openFamilies(true); }
@@ -407,11 +431,26 @@ async function join(treeId, code){
 
 /* Hinweisbox oben im Seitenpanel */
 Cloud.decoratePanel = () => {
-  if (!Cloud.active || selected || group.size || !meta) return;
+  if (selected || group.size) return;
+  if (!Cloud.active){
+    // lokaler Modus: deutlich zeigen, dass nichts online gespeichert ist, und den Weg zum Teilen anbieten
+    if (!Cloud.configured || !S) return;
+    const box = document.createElement('div'); box.className = 'cloudbox localbox';
+    box.innerHTML = `⚠ <b>Nur auf diesem Gerät gespeichert</b><br><small>Andere sehen diesen Stammbaum nicht. ${user ? 'Speichere ihn als Online-Familie, um Personen einzuladen.' : 'Melde dich an, um ihn online zu speichern und Personen einzuladen.'}</small><br>
+      <button class="btn small primary" id="cbUp">${user ? '☁ Als Online-Familie speichern' : '☁ Anmelden &amp; online speichern'}</button>${user ? '<button class="btn small" id="cbFam">Meine Familien</button>' : ''}`;
+    $('#panel').prepend(box);
+    box.querySelector('#cbUp').onclick = () => {
+      if (!user){ Cloud.localMode = true; return showLogin(true); }
+      if (confirm(`„${S.title}“ als gemeinsame Familie online speichern? Danach kannst du Personen einladen.`)) createFamily(serialize());
+    };
+    const f = box.querySelector('#cbFam'); if (f) f.onclick = () => openFamilies();
+    return;
+  }
+  if (!meta) return;
   const el = $('#panel'), n = (meta.memberIds || []).length;
   const box = document.createElement('div'); box.className = 'cloudbox';
   box.innerHTML = `☁ <b>Gemeinsame Familie</b> · ${n} Mitglied${n === 1 ? '' : 'er'} · deine Rolle: <b>${ROLE[Cloud.role] || ''}</b>${READONLY ? '<br><small>Du kannst ansehen und drucken, aber nichts ändern.</small>' : '<br><small>Änderungen werden automatisch für alle gespeichert.</small>'}<br>
-    <button class="btn small" id="cbMem">Mitglieder &amp; Einladen</button><button class="btn small" id="cbFam">Familie wechseln</button>`;
+    <button class="btn small${Cloud.role === 'owner' ? ' primary' : ''}" id="cbMem">${Cloud.role === 'owner' ? 'Personen einladen &amp; Zugriffe' : 'Mitglieder'}</button><button class="btn small" id="cbFam">Familie wechseln</button>`;
   el.prepend(box);
   // lokale Speicher-Hinweise sind im Online-Modus nicht relevant
   const sv = el.querySelector('#pSaved'); if (sv) sv.remove();
