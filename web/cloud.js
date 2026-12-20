@@ -347,6 +347,7 @@ async function runOps(ops){
 function closeTree(){
   unsubs.forEach(u => u()); unsubs = []; clearTimeout(pushTimer);
   Cloud.active = false; Cloud.treeId = null; synced = null; meta = null;
+  Cloud.me = null; Cloud.meReady = false; Cloud.meErr = false;
 }
 async function openTree(id, quiet){
   if (!ID_RE.test(id || '')) return false;
@@ -405,6 +406,16 @@ async function openTree(id, quiet){
       scheduleRender();
     }, err => { rej(err); lostAccess(err); }));
   }));
+  // eigene Zuordnung (wer bin ich im Stammbaum); ein Fehler hier (z. B. alte Regeln) blockiert das Öffnen nicht
+  Cloud.uid = user.uid; Cloud.userName = (user.displayName || '').slice(0, 120);
+  waitFor.push(new Promise(res => {
+    unsubs.push(onSnapshot(doc(db, 'trees', id, 'links', user.uid), snap => {
+      const p = snap.exists() && typeof snap.data().person === 'string' ? snap.data().person : null;
+      const changed = Cloud.meReady && p !== Cloud.me;
+      Cloud.me = p; Cloud.meReady = true; res();
+      if (changed && Cloud.active && window.meChanged) meChanged();
+    }, err => { console.warn('Zuordnung nicht lesbar', err); Cloud.meErr = true; Cloud.meReady = true; res(); }));
+  }));
   try { await Promise.all(waitFor); } catch(e){ return false; }
   // Aufbauen
   const persons = {};
@@ -423,6 +434,7 @@ async function openTree(id, quiet){
   localStorage.setItem('fs_last_' + user.uid, id);
   status('„' + S.title + '“ geöffnet ✓');
   if (!READONLY) push(); // Bereinigungen beim Laden (z. B. alte Notizen) speichern
+  setTimeout(() => { if (Cloud.treeId === id && window.meOnOpen) meOnOpen(); }, 400);
   return true;
 }
 function setRole(r){
@@ -467,8 +479,42 @@ function push(){
   status(navigator.onLine === false ? 'Offline – Änderungen werden übertragen, sobald wieder Internet da ist' : 'Wird gespeichert…');
   const jobs = [runOps(ops)];
   if (metaChanged) jobs.push(updateDoc(doc(db, 'trees', id), {...m, updatedAt:serverTimestamp(), updatedBy:user.uid}));
-  Promise.all(jobs).then(() => { if (Cloud.treeId === id) status('Online gespeichert ✓'); })
+  return Promise.all(jobs).then(() => { if (Cloud.treeId === id) status('Online gespeichert ✓'); })
     .catch(e => { console.error(e); status('⚠ Speichern fehlgeschlagen: ' + (e.code === 'permission-denied' ? 'keine Berechtigung' : (e.code || e.message)), true); if (Cloud.treeId === id) openTree(id, true); });
+}
+
+Cloud.flush = () => { clearTimeout(pushTimer); return push() || Promise.resolve(); };
+
+/* ---------- Wer bin ich im Stammbaum ----------
+   links/{uid} = {person}, claims/{person} = {uid}: jede Person höchstens einem Konto zugeordnet, festgelegt bis ein Verwalter löst. */
+Cloud.setMe = async pid => {
+  if (!Cloud.active || !ID_RE.test(pid || '')) throw new Error('Ungültige Person.');
+  const id = Cloud.treeId;
+  const cl = await getDoc(doc(db, 'trees', id, 'claims', pid)).catch(() => null);
+  if (cl && cl.exists() && cl.data().uid !== user.uid) throw new Error('Diese Person ist schon einem anderen Mitglied zugeordnet.');
+  // alte Zuordnung zu einer inzwischen gelöschten Person entfernen
+  if (Cloud.me && Cloud.me !== pid && !S.persons[Cloud.me]){
+    const b0 = writeBatch(db); b0.delete(doc(db, 'trees', id, 'links', user.uid)); b0.delete(doc(db, 'trees', id, 'claims', Cloud.me));
+    await b0.commit().catch(e => console.warn(e));
+  }
+  const b = writeBatch(db);
+  b.set(doc(db, 'trees', id, 'links', user.uid), {person:pid, at:serverTimestamp()});
+  b.set(doc(db, 'trees', id, 'claims', pid), {uid:user.uid});
+  try { await b.commit(); }
+  catch(e){ throw new Error(e.code === 'permission-denied' ? 'Zuordnung nicht möglich: Du bist schon einer Person zugeordnet, oder die Person ist noch nicht online gespeichert. Falls das neu ist: Bitte den Verwalter, die aktuellen Sicherheitsregeln einzuspielen.' : 'Zuordnung fehlgeschlagen: ' + (e.code || e.message)); }
+  Cloud.me = pid;
+};
+// Verwalter (oder man selbst, als Verwalter) löst eine Zuordnung
+Cloud.clearLink = async (u, pid) => {
+  const id = Cloud.treeId, b = writeBatch(db);
+  b.delete(doc(db, 'trees', id, 'links', u)); if (pid && ID_RE.test(pid)) b.delete(doc(db, 'trees', id, 'claims', pid));
+  await b.commit();
+  if (u === user.uid) Cloud.me = null;
+};
+async function linksOf(id){
+  const out = {};
+  try { (await getDocs(collection(db, 'trees', id, 'links'))).docs.forEach(d => { if (typeof d.data().person === 'string') out[d.id] = d.data().person; }); } catch(_){}
+  return out;
 }
 
 /* ---------- Mitglieder & Einladungen ---------- */
@@ -481,8 +527,11 @@ async function openMembers(){
   // Verwalter (ältere Familien haben noch keine Liste und genau einen Verwalter)
   const owners = Array.isArray(meta.ownerIds) ? meta.ownerIds.slice() : mem.filter(([, e]) => e.role === 'owner').map(([u]) => u);
   const solo = owners.length <= 1;
+  const links = await linksOf(id);
+  const linkLine = u => { const p = links[u]; if (!p) return ''; const ok = S.persons[p];
+    return `<br><small>im Stammbaum: ${ok ? esc(pname(p)) : '<i>gelöschte Person</i>'}${owner ? ` <a href="#" data-unlink="${esc(u)}" title="Zuordnung lösen">lösen</a>` : ''}</small>`; };
   const m = openModal(`<h2>Mitglieder von „${esc(meta.title || '')}“</h2>
-    ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekanntes Konto')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}${e.name && e.email ? `<br><small>${esc(e.email)}</small>` : ''}</div>
+    ${mem.map(([u, e]) => `<div class="memrow"><div class="who"><b>${esc(e.name || e.email || 'Unbekanntes Konto')}</b>${u === user.uid ? ' <small>(du)</small>' : ''}${e.name && e.email ? `<br><small>${esc(e.email)}</small>` : ''}${linkLine(u)}</div>
       ${owner && (e.role !== 'owner' || (isAdmin && u !== user.uid)) ? `<select data-role="${esc(u)}"><option value="editor"${e.role === 'editor' ? ' selected' : ''}>Bearbeiten</option><option value="viewer"${e.role === 'viewer' ? ' selected' : ''}>Nur ansehen</option><option value="owner"${e.role === 'owner' ? ' selected' : ''}>Verwalter</option></select>${e.role !== 'owner' ? `<button class="x" data-kick="${esc(u)}" title="Aus der Familie entfernen">×</button>` : ''}`
         : `<small>${ROLE[e.role] || ''}</small>${e.role === 'owner' && u === user.uid && !solo ? '<button class="btn small" id="mbStep" title="Du bleibst Mitglied mit Bearbeitungsrecht">Zurücktreten</button>' : ''}`}</div>`).join('')}
     ${owner ? `<p class="hint-s">${solo ? 'Du kannst Mitglieder zu <b>Verwaltern</b> machen. Sie haben dann dieselben Rechte wie du: einladen, Rollen ändern, Mitglieder entfernen.' : 'Alle Verwalter sind gleichberechtigt. Ein Verwalter kann einen anderen nicht herabstufen oder entfernen, nur selbst zurücktreten. Löschen lässt sich die Familie erst, wenn nur noch ein Verwalter übrig ist.'}${isAdmin && !solo ? ' Als Betreiber der App kannst du anderen Verwaltern die Rolle entziehen.' : ''}</p>` : ''}
@@ -516,7 +565,17 @@ async function openMembers(){
   m.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => {
     const e = meta.members[b.dataset.kick];
     if (!confirm(`${e.name || e.email} aus der Familie entfernen?`)) return;
-    await change(b.dataset.kick, {[`members.${b.dataset.kick}`]:deleteField(), memberIds:arrayRemove(b.dataset.kick)}, false).catch(err => alert('Fehler: ' + (err.code || err.message)));
+    const k = b.dataset.kick;
+    try { await change(k, {[`members.${k}`]:deleteField(), memberIds:arrayRemove(k)}, false); }
+    catch(err){ alert('Fehler: ' + (err.code || err.message)); return openMembers(); }
+    if (links[k]) await Cloud.clearLink(k, links[k]).catch(() => {});
+    openMembers();
+  });
+  m.querySelectorAll('[data-unlink]').forEach(a => a.onclick = async ev => {
+    ev.preventDefault();
+    const u = a.dataset.unlink, e = meta.members[u] || {};
+    if (!confirm(`Zuordnung von ${e.name || e.email || 'diesem Mitglied'} zu „${pname(links[u])}“ lösen? Die Person kann sich danach neu zuordnen.`)) return;
+    try { await Cloud.clearLink(u, links[u]); status('Zuordnung gelöst ✓'); if (u === user.uid) meChanged(); } catch(err){ alert('Fehler: ' + (err.code || err.message)); }
     openMembers();
   });
   m.querySelectorAll('[data-revoke]').forEach(b => b.onclick = async () => { await deleteDoc(doc(db, 'trees', id, 'invites', b.dataset.revoke)); openMembers(); });
@@ -535,9 +594,12 @@ async function openMembers(){
   }
   if (m.querySelector('#mbLeave')) m.querySelector('#mbLeave').onclick = async () => {
     if (!confirm('Diese Familie verlassen? Du siehst sie danach nicht mehr, bis dich jemand erneut einlädt.')) return;
+    const mine = links[user.uid];
     closeModal(); closeTree();
     const fields = {[`members.${user.uid}`]:deleteField(), memberIds:arrayRemove(user.uid)};
-    await (owner ? change(user.uid, fields, false) : updateDoc(tref, fields)).catch(e => alert('Fehler: ' + (e.code || e.message)));
+    let left = true;
+    await (owner ? change(user.uid, fields, false) : updateDoc(tref, fields)).catch(e => { left = false; alert('Fehler: ' + (e.code || e.message)); });
+    if (left && mine){ const b = writeBatch(db); b.delete(doc(db, 'trees', id, 'links', user.uid)); b.delete(doc(db, 'trees', id, 'claims', mine)); await b.commit().catch(() => {}); }
     localStorage.removeItem('fs_last_' + user.uid); openFamilies(true);
   };
 }
@@ -549,7 +611,7 @@ async function deleteFamily(id){
   closeModal(); closeTree(); status('Familie wird gelöscht…');
   try {
     const ops = [];
-    for (const sub of ['persons', 'unions', 'photos', 'invites', 'joins']) (await getDocs(collection(db, 'trees', id, sub))).docs.forEach(d => ops.push([d.ref, null, 1]));
+    for (const sub of ['persons', 'unions', 'photos', 'invites', 'joins', 'links', 'claims']) (await getDocs(collection(db, 'trees', id, sub))).docs.forEach(d => ops.push([d.ref, null, 1]));
     await runOps(ops); await deleteDoc(doc(db, 'trees', id));
     localStorage.removeItem('fs_last_' + user.uid); status('Familie gelöscht');
   } catch(e){ alert('Löschen fehlgeschlagen: ' + (e.code || e.message)); }

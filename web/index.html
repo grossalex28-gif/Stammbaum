@@ -92,6 +92,30 @@ body.readonly #bUndo,body.readonly #bRedo{display:none}
 .card.o.nm-on .qa-left,.card.o.nm-on .qa-right{top:calc(var(--ph) / 2)}
 #printRoot .card.o .av{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--gc)}
 .badge{position:absolute;top:-9px;right:10px;background:#d4a24c;color:#fff;font-size:10px;font-weight:600;letter-spacing:.3px;padding:2px 7px;border-radius:9px}
+.badge.me{right:auto;left:10px;background:#4b8f5c}
+.card.o .badge.me{top:auto;bottom:-14px}
+.relbox{background:#f3f7ef;border:1px solid #d6e4cc;border-radius:10px;padding:9px 12px;margin:0 0 12px;font-size:14px;line-height:1.4}
+.relbox b{display:block;font-size:15px}
+.relbox small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.relbox.self{background:#eaf3e4}
+.relbox.ask{display:flex;align-items:center;gap:10px;background:#faf6ef;border-color:#eadfce}
+.relbox.ask small{margin:0}
+.relbox details{margin-top:6px}
+.relbox summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+.relbox.big b{font-size:16px}
+.relbox .rev{margin-top:8px;font-weight:500;font-size:14px}
+.relbox h3{margin:12px 0 4px}
+.relpath{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 6px;margin:6px 0 8px}
+.rstep{display:inline-flex;flex-direction:column;gap:2px;align-items:flex-start}
+.rstep small{font-size:11px !important;color:var(--muted);margin:0 !important}
+.rstep .chip + .chip{margin-top:2px}
+.rarr{color:var(--muted);padding-bottom:4px}
+.mechoice{display:flex;flex-direction:column;gap:8px;margin:12px 0}
+.mechoice .btn{display:flex;flex-direction:column;align-items:flex-start;text-align:left;padding:10px 14px;gap:2px}
+.mechoice .btn small{color:var(--muted);font-weight:400}
+.cmpgrid{display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:end;margin:10px 0}
+.cmpgrid .cswap{grid-column:1 / -1;justify-self:center;margin:0}
+.pickbar .pk{padding:6px 10px;font-size:13.5px;font-weight:600}
 .card.selected{border-color:var(--sel);box-shadow:0 0 0 3px rgba(208,138,60,.35),0 8px 22px rgba(60,40,20,.1)}
 .card.dragging{cursor:grabbing;z-index:5;box-shadow:0 0 0 3px rgba(208,138,60,.35),0 14px 30px rgba(60,40,20,.2)}
 .card.new{animation:pop .45s ease-out}
@@ -247,6 +271,12 @@ aside input:focus,aside select:focus,aside textarea:focus,.modal input:focus,.mo
         <hr>
         <button role="menuitem" id="bFit">Alles anzeigen <small>Taste 0</small></button>
         <button role="menuitem" id="bRoot">Zur Wurzelperson</button>
+      </div></div>
+    <div class="menu" id="mRel"><button class="btn" data-menu aria-haspopup="menu" aria-expanded="false" title="Wie sind zwei Personen verwandt?">Verwandtschaft <span class="car">▾</span></button>
+      <div class="pop" role="menu" hidden>
+        <button role="menuitem" id="bCompare">Zwei Personen vergleichen… <small>z. B. Onkel, Cousin 2. Grades</small></button>
+        <button role="menuitem" id="bMe">Wer bin ich im Stammbaum?… <small>dich zuordnen</small></button>
+        <button role="menuitem" id="bMeGo" hidden>Zu mir springen</button>
       </div></div>
     <div class="grow"></div>
     <input id="search" type="search" list="names" placeholder="Person suchen…" autocomplete="off" title="Person suchen (Strg+F)"><datalist id="names"></datalist>
@@ -833,6 +863,7 @@ function cardHTML(p, opts = {}){
   const info = dateLines(p).map(l => `<div class="dt">${esc(l)}</div>`).join('') + noteLines(p, tw).map(l => `<div class="dt nt">${esc(l)}</div>`).join('');
   let h = `<div class="gbar" style="background:${col}"></div>${av}<div class="txt"${ONLY && !NAMES ? ' hidden' : ''}><div class="nm${p.name ? '' : ' empty'}">${p.name ? esc(p.name) : (opts.print ? '' : 'Name?')}</div>${info}</div>`;
   if (p.id === S.rootId && !opts.print) h += `<div class="badge">WURZEL</div>`;
+  if (!opts.print && p.id === myPerson()) h += `<div class="badge me" title="Das bist du">DU</div>`;
   if (opts.selected && !READONLY) h += `<button class="qa qa-right" data-act="partner" title="Ehepartner/in oder Ex hinzufügen">+</button><button class="qa qa-bottom" data-act="child" title="Kind hinzufügen">+</button>`;
   return h;
 }
@@ -1147,6 +1178,7 @@ function marqueeHits(r){
   return Object.keys(pos).filter(id => { const p = pos[id]; return p.x + W / 2 > r.x0 && p.x - W / 2 < r.x1 && p.y + H / 2 > r.y0 && p.y - H / 2 < r.y1; });
 }
 function tapCard(id, target, dbl){
+  if (pickFn){ const f = pickFn; endPick(); f(id); return; }
   if (dbl && isSel(id)){ select(id); const i = $('#panel [data-f=name]'); if (i){ i.focus(); i.select(); } return; }
   const p = S.persons[id], onAv = target && target.closest && target.closest('.av');
   const wantPhoto = !READONLY && onAv && !photoOf(p) && (!p.name || selected === id);
@@ -1403,6 +1435,7 @@ function renderPanel0(){
   const id = selected, p = S.persons[id], ph = photoOf(p);
   let h = `<div class="pphoto">${ph ? `<img class="big" src="${ph}" alt="">` : `<div class="big" style="background:${GCOL[p.gender || '']}">${esc(initials(p.name))}</div>`}
       <div class="acts"><button class="btn small" id="pPhoto">${ph ? 'Foto ändern' : 'Foto hinzufügen'}</button>${ph ? '<button class="btn small" id="pPhotoDel">Foto entfernen</button>' : ''}${id === S.rootId ? '<span class="hint-s">★ Wurzelperson</span>' : ''}</div></div>
+    ${relBoxHTML(id)}
     <label>Name<input type="text" data-f="name" value="${esc(p.name)}"></label>
     <div class="two"><label>Geschlecht<select data-f="gender">${Object.entries(GENDER).map(([k, v]) => `<option value="${k}"${(p.gender || '') === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label>Geburtsort<input type="text" data-f="birthPlace" value="${esc(p.birthPlace)}"></label></div>
@@ -1427,6 +1460,7 @@ function renderPanel0(){
 
   h += `<div class="dz">${id !== S.rootId ? '<button class="btn" id="pRoot">Als Wurzelperson festlegen</button>' : ''}<button class="btn" id="pCenter">Zentrieren</button>${id !== S.rootId ? '<button class="btn danger" id="pDel">Person löschen</button>' : ''}</div>`;
   el.innerHTML = h;
+  bindRelBox(el, id);
 
   el.querySelectorAll('[data-f]').forEach(inp => {
     let before = null;
@@ -1473,6 +1507,307 @@ function deletePerson(id){
   commit(() => { delete S.persons[id]; S.unions.forEach(u => { u.partners = u.partners.filter(x => x !== id); u.children = u.children.filter(x => x !== id); }); if (selected === id) selected = null; });
 }
 
+/* ---------- Verwandtschaft ----------
+   Blutsverwandtschaft über die nächsten gemeinsamen Vorfahren (Familien = Elternpaare zählen vor Einzelpersonen,
+   dadurch werden Halbgeschwister erkannt), sonst Schwägerschaft über Ehe/Partnerschaft, sonst der kürzeste Weg. */
+const gOf = id => (S.persons[id] && S.persons[id].gender) || '';
+const T3 = (g, m, f, x, xa = 'x') => g === 'm' ? {t:m, a:'m'} : g === 'f' ? {t:f, a:'f'} : {t:x, a:xa};
+const urPre = (n, w) => n <= 0 ? w[0].toUpperCase() + w.slice(1) : n <= 4 ? 'Ur' + 'ur'.repeat(n - 1) + w : `${n}-fach Ur${w}`;
+function bloodTerm(up, down, g, half){
+  if (!up && !down) return {t:'dieselbe Person', a:'f'};
+  if (!down){ if (up === 1) return T3(g, 'Vater', 'Mutter', 'Elternteil', 'm'); const n = up - 2; return T3(g, urPre(n, 'großvater'), urPre(n, 'großmutter'), urPre(n, 'großelternteil'), 'm'); }
+  if (!up){ if (down === 1) return T3(g, 'Sohn', 'Tochter', 'Kind', 'n'); const n = down - 2; return T3(g, urPre(n, 'enkel'), urPre(n, 'enkelin'), urPre(n, 'enkelkind'), 'n'); }
+  if (up === 1 && down === 1) return half ? T3(g, 'Halbbruder', 'Halbschwester', 'Halbgeschwister', 'n') : T3(g, 'Bruder', 'Schwester', 'Geschwister', 'n');
+  let r;
+  if (up === 1){ const n = down - 3; r = n < 0 ? T3(g, 'Neffe', 'Nichte', 'Neffe/Nichte') : T3(g, urPre(n, 'großneffe'), urPre(n, 'großnichte'), urPre(n, 'großneffe/-nichte')); }
+  else if (down === 1){ const n = up - 3; r = n < 0 ? T3(g, 'Onkel', 'Tante', 'Onkel/Tante') : T3(g, urPre(n, 'großonkel'), urPre(n, 'großtante'), urPre(n, 'großonkel/-tante')); }
+  else {
+    const grade = Math.min(up, down) - 1, rem = Math.abs(up - down);
+    r = T3(g, 'Cousin', 'Cousine', 'Cousin/Cousine');
+    if (grade > 1) r.t += ` ${grade}. Grades`;
+    if (rem) r.t += `, ${rem === 1 ? 'eine Generation' : rem + ' Generationen'} ${down < up ? 'darüber' : 'darunter'}`;
+  }
+  if (half) r.t += ' (halbbürtig)';
+  return r;
+}
+const ancPlural = up => up === 1 ? 'Eltern' : urPre(up - 2, 'großeltern');
+function spouseTerm(type, g){
+  switch (type){
+    case 'partner': return T3(g, 'Partner', 'Partnerin', 'Partner/in');
+    case 'engaged': return T3(g, 'Verlobter', 'Verlobte', 'Verlobte/r');
+    case 'divorced': return T3(g, 'Ex-Mann', 'Ex-Frau', 'Ex-Partner/in');
+    case 'separated': return T3(g, 'Ex-Partner', 'Ex-Partnerin', 'Ex-Partner/in');
+    default: return T3(g, 'Ehemann', 'Ehefrau', 'Ehepartner/in');
+  }
+}
+const isMarriage = u => !REL[u.type] || ['married', 'widowed'].includes(u.type);
+function kinIndex(){ const pu = new Map(); S.unions.forEach(u => u.children.forEach(c => { if (!pu.has(c)) pu.set(c, []); pu.get(c).push(u); })); return pu; }
+// Alle Vorfahren mit Abstand (Generationen) und Rückweg
+function ancestry(id, pu){
+  const P = new Map([[id, {d:0, via:null}]]), U = new Map(), q = [id];
+  while (q.length){
+    const x = q.shift(), d = P.get(x).d;
+    for (const u of pu.get(x) || []){
+      if (U.has(u.id)) continue;
+      U.set(u.id, {d:d + 1, via:x});
+      for (const y of u.partners) if (!P.has(y)){ P.set(y, {d:d + 1, via:u.id}); q.push(y); }
+    }
+  }
+  return {P, U};
+}
+function bloodRel(a, b, pu){
+  const A = ancestry(a, pu), B = ancestry(b, pu);
+  let best = null;
+  const consider = (up, down, kind, key) => { const s = up + down; if (!best || s < best.s || (s === best.s && kind === 'u' && best.kind === 'p')) best = {s, up, down, kind, key}; };
+  A.U.forEach((v, k) => { const w = B.U.get(k); if (w) consider(v.d, w.d, 'u', k); });
+  A.P.forEach((v, k) => { const w = B.P.get(k); if (w) consider(v.d, w.d, 'p', k); });
+  if (!best) return null;
+  // Weg vom gemeinsamen Vorfahren zurück zur Ausgangsperson
+  const chain = anc => { const out = []; let kind = best.kind, k = best.key;
+    for (let i = 0; i < 500; i++){
+      if (kind === 'u'){ k = anc.U.get(k).via; kind = 'p'; continue; }
+      out.push(k); const v = anc.P.get(k); if (v.via === null) break; kind = 'u'; k = v.via;
+    }
+    return out; };
+  const ca = chain(A).reverse(), cb = chain(B);
+  const half = best.kind === 'p' && best.up > 0 && best.down > 0;
+  const lca = best.kind === 'u' ? S.unions.find(u => u.id === best.key) : null;
+  return {up:best.up, down:best.down, half, lcaUnion:lca, pathA:ca, pathB:best.kind === 'p' ? cb.slice(1) : cb};
+}
+// Weg mit Bezeichnungen aus Sicht von a
+function bloodSteps(br){
+  const steps = br.pathA.map((id, i) => ({ids:[id], label:i ? bloodTerm(i, 0, gOf(id)).t : ''}));
+  if (br.lcaUnion && br.lcaUnion.partners.length) steps.push({ids:br.lcaUnion.partners.slice(), label:ancPlural(br.up)});
+  br.pathB.forEach((id, j) => steps.push({ids:[id], label:bloodTerm(br.up, j + 1, gOf(id), br.half && j + 1 === br.down).t}));
+  return steps;
+}
+function partnerUnions(id){ return unionsOf(id).filter(u => u.partners.length === 2); }
+function relate(a, b){
+  if (!S.persons[a] || !S.persons[b]) return null;
+  if (a === b) return {kind:'self'};
+  const pu = kinIndex(), gb = gOf(b);
+  const br = bloodRel(a, b, pu);
+  if (br) return {kind:'blood', term:bloodTerm(br.up, br.down, gb, br.half), steps:bloodSteps(br), br};
+  const sp = partnerUnions(a).find(u => u.partners.includes(b));
+  if (sp) return {kind:'spouse', term:spouseTerm(sp.type, gb), steps:[{ids:[a], label:''}, {ids:[b], label:spouseTerm(sp.type, gb).t}]};
+  // Schwägerschaft: b ist Partner eines Blutsverwandten (1) oder Blutsverwandter des eigenen Partners (2)
+  let best = null;
+  for (const u of partnerUnions(b)){ const R = other(u, b), r = bloodRel(a, R, pu); if (r && (!best || r.up + r.down < best.s)) best = {s:r.up + r.down, way:1, u, R, r}; }
+  for (const u of partnerUnions(a)){ const P = other(u, a), r = bloodRel(P, b, pu); if (r && (!best || r.up + r.down < best.s)) best = {s:r.up + r.down, way:2, u, R:P, r}; }
+  if (best){
+    const {u, R, r} = best, m = isMarriage(u), former = REL[u.type] && REL[u.type].former && u.type !== 'widowed';
+    let term = null;
+    if (best.way === 1){
+      if (!former && r.down === 0 && r.up === 1) term = T3(gb, 'Stiefvater', 'Stiefmutter', 'Stiefelternteil', 'm');
+      else if (!former && r.down === 0 && r.up === 2) term = T3(gb, 'Stiefgroßvater', 'Stiefgroßmutter', 'Stiefgroßelternteil', 'm');
+      else if (m && r.up === 0 && r.down === 1) term = T3(gb, 'Schwiegersohn', 'Schwiegertochter', 'Schwiegerkind', 'n');
+      else if (m && r.up === 1 && r.down === 1) term = T3(gb, 'Schwager', 'Schwägerin', 'Schwager/Schwägerin');
+      else if (m && r.down === 1 && r.up >= 2) term = T3(gb, 'angeheirateter ' + bloodTerm(r.up, 1, 'm').t, 'angeheiratete ' + bloodTerm(r.up, 1, 'f').t, 'angeheiratete/r ' + bloodTerm(r.up, 1, '').t);
+      const steps = [...bloodSteps(r), {ids:[b], label:term ? term.t : spouseTerm(u.type, gb).t}];
+      return term ? {kind:'inlaw', term, steps} : {kind:'inlaw', term:spouseTerm(u.type, gb), via:R, steps};
+    }
+    if (m){
+      if (r.down === 0 && r.up === 1) term = T3(gb, 'Schwiegervater', 'Schwiegermutter', 'Schwiegerelternteil', 'm');
+      else if (r.down === 0 && r.up >= 2) term = T3(gb, 'Schwieger' + bloodTerm(r.up, 0, 'm').t.toLowerCase(), 'Schwieger' + bloodTerm(r.up, 0, 'f').t.toLowerCase(), 'Schwieger' + bloodTerm(r.up, 0, '').t.toLowerCase(), 'm');
+      else if (r.up === 1 && r.down === 1) term = T3(gb, 'Schwager', 'Schwägerin', 'Schwager/Schwägerin');
+    }
+    if (!former && r.up === 0 && r.down === 1) term = T3(gb, 'Stiefsohn', 'Stieftochter', 'Stiefkind', 'n');
+    else if (!former && r.up === 0 && r.down >= 2) term = T3(gb, 'Stief' + bloodTerm(0, r.down, 'm').t.toLowerCase(), 'Stief' + bloodTerm(0, r.down, 'f').t.toLowerCase(), 'Stief' + bloodTerm(0, r.down, '').t.toLowerCase(), 'n');
+    const pst = bloodSteps(r).map(s => ({ids:s.ids, label:''}));
+    const steps = [{ids:[a], label:''}, {ids:[R], label:spouseTerm(u.type, gOf(R)).t}, ...pst.slice(1)];
+    steps[steps.length - 1].label = term ? term.t : bloodTerm(r.up, r.down, gb, r.half).t;
+    return term ? {kind:'inlaw', term, steps} : {kind:'inlaw', term:bloodTerm(r.up, r.down, gb, r.half), via:R, steps};
+  }
+  // Schwippschwager: Partner eines Geschwisters des eigenen Partners (oder umgekehrt)
+  for (const u1 of partnerUnions(a)) for (const u2 of partnerUnions(b)){
+    const P = other(u1, a), Q = other(u2, b), r = bloodRel(P, Q, pu);
+    if (r && r.up === 1 && r.down === 1) return {kind:'inlaw', term:T3(gb, 'Schwippschwager', 'Schwippschwägerin', 'Schwippschwager/-schwägerin'), steps:[{ids:[a], label:''}, {ids:[P], label:spouseTerm(u1.type, gOf(P)).t}, {ids:[Q], label:''}, {ids:[b], label:''}]};
+  }
+  // sonst: kürzester Weg über Eltern, Kinder und Partner
+  const prev = new Map([[a, null]]), q = [a];
+  while (q.length && !prev.has(b)){
+    const x = q.shift(), nb = [];
+    S.unions.forEach(u => { if (u.partners.includes(x)) nb.push(...u.partners, ...u.children); if (u.children.includes(x)) nb.push(...u.partners); });
+    nb.forEach(y => { if (!prev.has(y)){ prev.set(y, x); q.push(y); } });
+  }
+  if (!prev.has(b)) return {kind:'none'};
+  const path = []; for (let x = b; x; x = prev.get(x)) path.unshift(x);
+  return {kind:'far', steps:path.map(id => ({ids:[id], label:''}))};
+}
+const POSS = {m:'Dein', f:'Deine', n:'Dein', x:'Dein/e'}, ART = {m:'der', f:'die', n:'das', x:'der/die'};
+const firstUp = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+// Text zur Beziehung: b aus Sicht von a. me = a ist der Nutzer selbst
+function relText(a, b, me){
+  const r = relate(a, b), nb = esc(pname(b)), na = esc(pname(a));
+  if (!r) return {r, main:''};
+  if (r.kind === 'self') return {r, main:me ? 'Das bist du' : 'Das ist dieselbe Person'};
+  if (r.kind === 'none') return {r, main:me ? 'Keine Verbindung zu dir im Stammbaum' : `${nb} und ${na} sind im Stammbaum nicht verbunden`};
+  if (r.kind === 'far') return {r, main:me ? 'Keine direkte Verwandtschaft mit dir' : `${nb} und ${na} sind nicht direkt verwandt`, sub:'Verbunden über mehrere Ehen und Partnerschaften (siehe Weg).'};
+  const t = esc(r.term.t);
+  if (r.via){
+    const v = relText(a, r.via, me).main;
+    return {r, main:me ? `${firstUp(t)} von ${esc(pname(r.via))}` : `${nb} ist ${ART[r.term.a]} ${t} von ${esc(pname(r.via))}`, sub:me ? `${esc(pname(r.via))} ist ${v[0].toLowerCase() + v.slice(1)}` : v};
+  }
+  return {r, main:me ? `${POSS[r.term.a]} ${t}` : `${nb} ist ${ART[r.term.a]} ${t} von ${na}`};
+}
+function stepsHTML(steps, me){
+  return `<div class="relpath">${steps.map((s, i) => `${i ? '<span class="rarr">→</span>' : ''}<span class="rstep">${s.label ? `<small>${esc(s.label)}</small>` : i === 0 && me ? '<small>du</small>' : '<small>&nbsp;</small>'}${s.ids.map(id => chip(id)).join('')}</span>`).join('')}</div>`;
+}
+const stepIds = steps => [...new Set(steps.flatMap(s => s.ids))];
+
+/* ---------- Ich im Stammbaum ----------
+   Lokal: pro Stammbaum auf diesem Gerät. Online: trees/{id}/links/{uid}, festgelegt (nur ein Verwalter kann lösen). */
+const meKey = () => 'fs_me_' + bkId() + (CLOUD() && window.Cloud.uid ? '_' + window.Cloud.uid : '');
+const lsStr = k => { try { return localStorage.getItem(k) || ''; } catch(_){ return ''; } };
+function myPerson(){ if (!S) return null; const id = CLOUD() ? window.Cloud.me : lsStr(meKey()); return id && S.persons[id] ? id : null; }
+const meSkip = () => lsStr('fs_meskip_' + meKey().slice(6));
+const setMeSkip = v => { try { v ? localStorage.setItem('fs_meskip_' + meKey().slice(6), v) : localStorage.removeItem('fs_meskip_' + meKey().slice(6)); } catch(_){} };
+function meChanged(){ if (!S) return; for (const id in cardEls) updateCard(id); renderPanel(); }
+async function assignMe(id, ask = true){
+  const p = S.persons[id]; if (!p) return false;
+  if (ask && !(await confirmMe(id))) return false;
+  if (CLOUD()){
+    try { await window.Cloud.setMe(id); }
+    catch(e){ alert(e.message || 'Zuordnung fehlgeschlagen.'); return false; }
+  } else lsSet(meKey(), id);
+  setMeSkip('');
+  meChanged(); status(`Zugeordnet: Du bist ${pname(id)} ✓`);
+  return true;
+}
+function confirmMe(id){
+  return new Promise(res => {
+    const p = S.persons[id], ld = lifeDates(p);
+    const m = openModal(`<h2>Bist du das?</h2>
+      <div class="relrow" style="margin:10px 0">${chip(id)}${ld ? `<small class="hint-s" style="margin:0">${esc(ld)}</small>` : ''}</div>
+      <p>${CLOUD() ? 'Danach kannst du dich in dieser Familie keiner anderen Person mehr zuordnen. Nur ein Verwalter kann die Zuordnung wieder lösen.' : 'Die Zuordnung gilt für diesen Stammbaum auf diesem Gerät.'}</p>
+      <p class="hint-s">Bei allen anderen Personen siehst du dann, wie ihr verwandt seid.</p>
+      <div class="acts"><button class="btn" data-no>Abbrechen</button><button class="btn primary" data-yes>Ja, das bin ich</button></div>`);
+    m.querySelector('[data-no]').onclick = () => { closeModal(); res(false); };
+    m.querySelector('[data-yes]').onclick = () => { closeModal(); res(true); };
+  });
+}
+/* Auswahlmodus: nächster Klick auf eine Person ruft fn(id) auf */
+let pickFn = null;
+function startPick(text, fn){
+  pickFn = fn; closeModal();
+  let bar = $('#pickbar');
+  if (!bar){ bar = document.createElement('div'); bar.id = 'pickbar'; bar.className = 'selbar pickbar'; $('#stage').appendChild(bar); }
+  bar.innerHTML = `<span class="pk">👆 ${esc(text)}</span><button data-pk="x" title="Abbrechen (Esc)">Abbrechen</button>`;
+  bar.hidden = false; $('#selbar').hidden = true;
+  bar.querySelector('[data-pk]').onclick = endPick;
+}
+function endPick(){ pickFn = null; const bar = $('#pickbar'); if (bar) bar.hidden = true; updateSelBar(); }
+/* Beim Öffnen einer Online-Familie fragen, wer man ist */
+function meOnOpen(){
+  if (!S || !CLOUD() || !window.Cloud.meReady || window.Cloud.meErr) return;
+  if (myPerson() || meSkip() || $('#modalRoot .back')) return;
+  openMeDialog(true);
+}
+function openMeDialog(first){
+  const me = myPerson();
+  if (me){
+    const canReset = !CLOUD() || window.Cloud.role === 'owner';
+    const m = openModal(`<h2>Du im Stammbaum</h2>
+      <div class="relrow" style="margin:10px 0">${chip(me)}</div>
+      <p class="hint-s">${CLOUD() ? (canReset ? 'Als Verwalter kannst du die Zuordnung lösen, z. B. wenn sie falsch ist.' : 'Die Zuordnung ist festgelegt. Ist sie falsch, kann ein Verwalter sie unter „Personen einladen &amp; Zugriffe“ bzw. „Mitglieder“ lösen.') : 'Gilt für diesen Stammbaum auf diesem Gerät.'}</p>
+      <div class="acts">${canReset ? '<button class="btn danger left" id="meReset">Zuordnung lösen</button>' : ''}<button class="btn" id="meGo">Zu mir</button><button class="btn primary" data-close>Schließen</button></div>`);
+    m.querySelector('[data-close]').onclick = closeModal;
+    m.querySelector('#meGo').onclick = () => { closeModal(); select(me); centerOn(me); };
+    const r = m.querySelector('#meReset');
+    if (r) r.onclick = async () => {
+      if (!confirm('Zuordnung wirklich lösen?')) return;
+      if (CLOUD()){ try { await window.Cloud.clearLink(window.Cloud.uid, me); } catch(e){ alert('Fehler: ' + (e.code || e.message)); return; } }
+      else { try { localStorage.removeItem(meKey()); } catch(_){} }
+      closeModal(); meChanged(); status('Zuordnung gelöst');
+    };
+    return;
+  }
+  const canAdd = !READONLY && Object.keys(S.persons).length;
+  const m = openModal(`<h2>Wer bist du in „${esc(S.title)}“?</h2>
+    <p class="hint-s">Wenn du dich zuordnest, zeigt dir die App bei jeder Person, wie ihr verwandt seid, z. B. „Dein Onkel“ oder „Deine Cousine 2. Grades“.</p>
+    <div class="mechoice">
+      <button class="btn" data-me="pick"><b>Ich bin schon eingetragen</b><small>Im Stammbaum auf dich klicken und bestätigen</small></button>
+      ${canAdd ? '<button class="btn" data-me="add"><b>Mich selbst eintragen</b><small>Z. B. als Kind deiner Eltern, wenn sie schon eingetragen sind</small></button>' : ''}
+      <button class="btn" data-me="later"><b>Später</b><small>Du kannst dich jederzeit über eine Person → „Das bin ich“ zuordnen</small></button>
+      <button class="btn" data-me="viewer"><b>Nur zuschauen</b><small>Ich bin nicht Teil dieser Familie</small></button>
+    </div>
+    ${CLOUD() ? '<p class="hint-s">Die Zuordnung ist danach festgelegt. Nur ein Verwalter kann sie lösen.</p>' : ''}
+    <div class="acts"><button class="btn" data-close>Schließen</button></div>`, {closable:!first});
+  m.querySelector('[data-close]').onclick = () => { if (first) setMeSkip('later'); closeModal(); };
+  m.querySelectorAll('[data-me]').forEach(b => b.onclick = () => {
+    const k = b.dataset.me;
+    if (k === 'later' || k === 'viewer'){ setMeSkip(k); closeModal(); renderPanel(); status(k === 'viewer' ? 'Du schaust nur zu. Unter „Verwandtschaft“ kannst du dich trotzdem zuordnen.' : 'Später zuordnen: wähle eine Person und tippe auf „Das bin ich“.'); return; }
+    if (k === 'pick') startPick('Klicke im Stammbaum auf dich selbst', id => assignMe(id));
+    if (k === 'add') startPick('Klicke auf deinen Vater, deine Mutter oder eine andere eingetragene Person, zu der du gehörst', id => openSelfAdd(id));
+  });
+}
+function openSelfAdd(pid){
+  const nm = esc(pname(pid));
+  const m = openModal(`<h2>Wie gehörst du zu ${nm}?</h2>
+    <div class="mechoice">
+      <button class="btn" data-k="child"><b>Ich bin ein Kind von ${nm}</b></button>
+      <button class="btn" data-k="sibling"><b>Ich bin Geschwister von ${nm}</b></button>
+      <button class="btn" data-k="partner"><b>Ich bin Ehepartner/in oder Partner/in von ${nm}</b></button>
+      <button class="btn" data-k="parent"><b>Ich bin ein Elternteil von ${nm}</b></button>
+    </div>
+    <div class="acts"><button class="btn" data-close>Abbrechen</button></div>`);
+  m.querySelector('[data-close]').onclick = closeModal;
+  m.querySelectorAll('[data-k]').forEach(b => b.onclick = () => openAddDialog(pid, b.dataset.k, {self:true, name:CLOUD() && window.Cloud.userName || '', then:id => {
+    // online muss die neue Person erst gespeichert sein, bevor man sich ihr zuordnen kann
+    (CLOUD() ? window.Cloud.flush() : Promise.resolve()).then(() => assignMe(id, false));
+  }}));
+}
+/* Kasten oben im Personen-Panel */
+function relBoxHTML(id){
+  const me = myPerson();
+  if (me === id) return `<div class="relbox self"><b>Das bist du</b></div>`;
+  if (me){
+    const t = relText(me, id, true);
+    if (!t.r) return '';
+    return `<div class="relbox"><b>${t.main}</b>${t.sub ? `<small>${t.sub}</small>` : ''}${t.r.steps ? `<details><summary>Verwandtschaftsweg</summary>${stepsHTML(t.r.steps, true)}<button class="btn small" data-relmark>Im Baum markieren</button></details>` : ''}</div>`;
+  }
+  if (meSkip() === 'viewer') return '';
+  if (CLOUD() && (!window.Cloud.meReady || window.Cloud.meErr)) return '';
+  return `<div class="relbox ask"><button class="btn small primary" id="pIsMe">Das bin ich</button><small>Ordne dich zu, dann siehst du bei allen anderen, wie ihr verwandt seid.</small></div>`;
+}
+function bindRelBox(el, id){
+  const b = el.querySelector('#pIsMe'); if (b) b.onclick = () => assignMe(id);
+  const mk = el.querySelector('[data-relmark]');
+  if (mk) mk.onclick = () => { const r = relate(myPerson(), id); if (r && r.steps){ const ids = stepIds(r.steps); setGroup(ids); fitView(true, ids); } };
+}
+/* Vergleich zweier Personen */
+function openCompare(a, b){
+  const ids = Object.values(S.persons).sort((x, y) => (x.name || '').localeCompare(y.name || '', 'de'));
+  const me = myPerson();
+  a = a || me || selected || (ids[0] && ids[0].id); b = b || (selected && selected !== a ? selected : null) || (ids.find(p => p.id !== a) || {}).id;
+  const opts = sel => ids.map(p => `<option value="${p.id}"${p.id === sel ? ' selected' : ''}>${esc(p.name || 'Platzhalter')}${p.id === me ? ' (du)' : ''}${p.birth ? ' · ' + esc(p.birth) : ''}</option>`).join('');
+  const m = openModal(`<h2>Verwandtschaft bestimmen</h2>
+    <p class="hint-s">Wähle zwei Personen. Die App zeigt, wie sie miteinander verwandt sind.</p>
+    <div class="cmpgrid"><label>Person 1<select id="cA">${opts(a)}</select></label><button class="btn small" id="cPickA" title="Im Stammbaum wählen">👆</button>
+      <button class="btn small cswap" id="cSwap" title="Tauschen">⇅</button>
+      <label>Person 2<select id="cB">${opts(b)}</select></label><button class="btn small" id="cPickB" title="Im Stammbaum wählen">👆</button></div>
+    <div id="cOut"></div>
+    <div class="acts"><button class="btn left" id="cMark">Im Baum markieren</button><button class="btn primary" data-close>Schließen</button></div>`, {wide:true});
+  const A = m.querySelector('#cA'), B = m.querySelector('#cB');
+  const show = () => {
+    const x = A.value, y = B.value, out = m.querySelector('#cOut');
+    if (!x || !y){ out.innerHTML = ''; return; }
+    const t1 = relText(x, y, false), t2 = relText(y, x, false);
+    out.innerHTML = `<div class="relbox big"><b>${t2.main}</b>${t2.sub ? `<small>${t2.sub}</small>` : ''}
+      ${x !== y && t1.r && !['none', 'far'].includes(t1.r.kind) ? `<b class="rev">${t1.main}</b>${t1.sub ? `<small>${t1.sub}</small>` : ''}` : ''}
+      ${t1.r && t1.r.steps ? `<h3>Weg im Stammbaum</h3>${stepsHTML(t1.r.steps, false)}` : ''}</div>`;
+    out.querySelectorAll('[data-go]').forEach(c => c.onclick = () => { closeModal(); select(c.dataset.go); centerOn(c.dataset.go); });
+    m.querySelector('#cMark').disabled = !(t1.r && t1.r.steps);
+  };
+  A.onchange = B.onchange = show;
+  m.querySelector('#cSwap').onclick = () => { const v = A.value; A.value = B.value; B.value = v; show(); };
+  m.querySelector('[data-close]').onclick = closeModal;
+  m.querySelector('#cPickA').onclick = () => { const y = B.value; startPick('Klicke auf Person 1', id => openCompare(id, y)); };
+  m.querySelector('#cPickB').onclick = () => { const x = A.value; startPick('Klicke auf Person 2', id => openCompare(x, id)); };
+  m.querySelector('#cMark').onclick = () => { const r = relate(A.value, B.value); if (r && r.steps){ const ids = stepIds(r.steps); closeModal(); setGroup(ids); fitView(true, ids); } };
+  show();
+}
+
 /* ---------- Dialoge ---------- */
 function openModal(html, {wide, closable = true} = {}){
   const root = $('#modalRoot');
@@ -1509,7 +1844,7 @@ function makePerson(d){
   return id;
 }
 
-function openAddDialog(pid, kind){
+function openAddDialog(pid, kind, opts = {}){
   const nm = esc(pname(pid));
   const titles = {parent:`Elternteil von ${nm}`, partner:`Ehepartner/in oder Ex von ${nm}`, child:`Kind von ${nm}`, sibling:`Geschwister von ${nm}`};
   let extra = '', blocked = '';
@@ -1543,9 +1878,9 @@ function openAddDialog(pid, kind){
     extra += `<fieldset><legend>Verwandtschaft</legend>${o}</fieldset>`;
   }
   const others = Object.values(S.persons).filter(p => p.id !== pid).sort((a, b) => (a.name || '').localeCompare(b.name || '', 'de'));
-  const m = openModal(`<form><h2>${titles[kind]} hinzufügen</h2>
+  const m = openModal(`<form><h2>${opts.self ? 'Dich eintragen: ' + titles[kind] : titles[kind] + ' hinzufügen'}</h2>
     ${blocked ? `<p>${blocked}</p><div class="acts"><button type="button" class="btn primary" data-close>OK</button></div>` : `
-    ${others.length ? `<div class="seg"><label><input type="radio" name="mode" value="new" checked>Neue Person</label><label><input type="radio" name="mode" value="existing">Bestehende Person</label></div>` : ''}
+    ${others.length && !opts.self ? `<div class="seg"><label><input type="radio" name="mode" value="new" checked>Neue Person</label><label><input type="radio" name="mode" value="existing">Bestehende Person</label></div>` : ''}
     <div class="m-new">${personFieldsHTML()}</div>
     <div class="m-ex" hidden><label>Person auswählen<select name="existing">${others.map(p => `<option value="${p.id}">${esc(p.name || 'Unbenannt')}${p.birth ? ' (' + esc(p.birth) + ')' : ''}</option>`).join('')}</select></label></div>
     ${extra}<div class="err"></div>
@@ -1554,6 +1889,7 @@ function openAddDialog(pid, kind){
   if (blocked) return;
   bindPhotoPick(m);
   m.querySelectorAll('[name=mode]').forEach(r => r.onchange = () => { const ex = m.querySelector('[name=mode]:checked').value === 'existing'; m.querySelector('.m-new').hidden = ex; m.querySelector('.m-ex').hidden = !ex; });
+  if (opts.name) m.querySelector('[name=name]').value = opts.name;
   setTimeout(() => m.querySelector('[name=name]').focus(), 30);
   m.querySelector('form').onsubmit = e => {
     e.preventDefault();
@@ -1572,8 +1908,9 @@ function openAddDialog(pid, kind){
       if (kind === 'parent' && descendants(pid).includes(exId)) return err('Diese Person ist ein Nachkomme – das ergäbe einen Kreis.');
       if (kind === 'parent' && open && open.partners.includes(exId)) return err('Diese Person ist bereits Elternteil.');
     }
+    let made = null;
     const ok = commit(() => {
-      const tid = exId || makePerson(d);
+      const tid = exId || makePerson(d); made = tid;
       if (kind === 'partner'){
         const u = {id:uid('u'), partners:[pid, tid], children:[], type:rtype}; S.unions.push(u);
         also.forEach(c => { S.unions.forEach(x => { if (x.partners.length === 1 && x.partners[0] === pid) x.children = x.children.filter(k => k !== c); }); u.children.push(c); });
@@ -1607,7 +1944,7 @@ function openAddDialog(pid, kind){
         }
       }
     });
-    if (ok) closeModal(); else err('Diese Verbindung besteht bereits oder ist nicht möglich.');
+    if (ok){ closeModal(); if (opts.then && made) opts.then(made); } else err('Diese Verbindung besteht bereits oder ist nicht möglich.');
   };
 }
 
@@ -1908,6 +2245,9 @@ $('#bMembers').onclick = () => window.Cloud && window.Cloud.shareClick && window
 $('#bFit').onclick = () => fitView(true);
 $('#bRoot').onclick = () => { if (S && S.rootId){ select(S.rootId); centerOn(S.rootId); } };
 $('#bHelp').onclick = () => openHelp();
+$('#bCompare').onclick = () => { closeMenus(); openCompare(); };
+$('#bMe').onclick = () => { closeMenus(); openMeDialog(false); };
+$('#bMeGo').onclick = () => { closeMenus(); const me = myPerson(); if (me){ select(me); centerOn(me); } };
 $('#hintHelp').onclick = e => { e.preventDefault(); openHelp(); };
 
 /* ---------- Menüs in der Kopfleiste ---------- */
@@ -1923,6 +2263,7 @@ document.querySelectorAll('.menu').forEach(m => {
     closeMenus();
     const online = CLOUD() || !!(window.Cloud && window.Cloud.signedIn);
     if (m.id === 'mFile') $('#bSaved').hidden = online;
+    if (m.id === 'mRel'){ const me = myPerson(); $('#bMeGo').hidden = !me; $('#bMe').innerHTML = me ? `Du: ${esc(pname(me))} <small>Zuordnung ansehen</small>` : 'Wer bin ich im Stammbaum?… <small>dich zuordnen</small>'; }
     if (m.id === 'mShare'){
       const c = window.Cloud, show = !!(c && c.configured);
       $('#bMembers').hidden = $('#bMembersSep').hidden = !show;
@@ -2395,6 +2736,7 @@ let nudgeT = null;
 document.addEventListener('keydown', e => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
   if (e.key === 'Escape'){
+    if (pickFn){ endPick(); return; }
     if (openMenuEl){ const b = openMenuEl.querySelector('[data-menu]'); closeMenus(); b.focus(); return; }
     const b = $('#modalRoot .back'); if (b){ if (b.dataset.closable) closeModal(); } else if (!typing) clearSelection(); return;
   }

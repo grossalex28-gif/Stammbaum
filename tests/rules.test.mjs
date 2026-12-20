@@ -217,3 +217,43 @@ test('Neue Familie nur mit Freigabe durch einen Admin', async () => {
   await assertSucceeds(getDoc(doc(owner(), 'admins/owner')));
   await assertFails(setDoc(doc(editor(), 'admins/ed'), {note:'ich auch'}));
 });
+
+test('Wer bin ich: Zuordnung zu einer Person, festgelegt bis ein Verwalter löst', async () => {
+  const T = 'trees/t9';
+  await env.withSecurityRulesDisabled(async c => {
+    const f = c.firestore();
+    await setDoc(doc(f, T), {title:'Zuordnung', rootId:null, settings:{}, ownerIds:['owner'], memberIds:['owner', 'ed', 'vi'],
+      members:{owner:{role:'owner', name:'O', email:'owner@example.com'}, ed:{role:'editor', name:'E', email:'ed@example.com'}, vi:{role:'viewer', name:'V', email:'vi@example.com'}}});
+    for (const p of ['pA', 'pB', 'pC']) await setDoc(doc(f, T + '/persons/' + p), person(p));
+  });
+  const link = (fs, u, p, extra = {}) => { const b = writeBatch(fs); b.set(doc(fs, `${T}/links/${u}`), {person:p, at:serverTimestamp(), ...extra}); b.set(doc(fs, `${T}/claims/${p}`), {uid:u}); return b.commit(); };
+  const unlink = (fs, u, p) => { const b = writeBatch(fs); b.delete(doc(fs, `${T}/links/${u}`)); b.delete(doc(fs, `${T}/claims/${p}`)); return b.commit(); };
+  // Fremde nicht, Mitglieder ja (auch Nur-Ansehen)
+  await assertFails(link(evil(), 'evil', 'pA'));
+  await assertFails(link(editor(), 'ed', 'pA', {x:1}));
+  await assertFails(link(editor(), 'ed', 'nope'));
+  await assertSucceeds(link(editor(), 'ed', 'pA'));
+  // dieselbe Person nicht doppelt; Link oder Anspruch allein geht nicht; nicht für andere eintragen
+  await assertFails(link(viewer(), 'vi', 'pA'));
+  await assertFails(setDoc(doc(viewer(), `${T}/links/vi`), {person:'pB', at:serverTimestamp()}));
+  await assertFails(setDoc(doc(viewer(), `${T}/claims/pB`), {uid:'vi'}));
+  await assertFails(link(viewer(), 'ed', 'pB'));
+  await assertSucceeds(link(viewer(), 'vi', 'pB'));
+  // Mitglieder sehen Zuordnungen, Fremde nicht
+  await assertSucceeds(getDoc(doc(viewer(), `${T}/links/ed`)));
+  await assertFails(getDoc(doc(evil(), `${T}/links/ed`)));
+  // umentscheiden oder selbst lösen: verboten
+  await assertFails(setDoc(doc(editor(), `${T}/links/ed`), {person:'pC', at:serverTimestamp()}));
+  await assertFails(unlink(editor(), 'ed', 'pA'));
+  await assertFails(link(editor(), 'ed', 'pC'));
+  await assertFails(deleteDoc(doc(viewer(), `${T}/claims/pA`)));
+  // Verwalter löst, danach neu zuordnen
+  await assertSucceeds(unlink(owner(), 'ed', 'pA'));
+  await assertSucceeds(link(editor(), 'ed', 'pC'));
+  // Person gelöscht: dann darf man die alte Zuordnung selbst entfernen
+  await env.withSecurityRulesDisabled(c => deleteDoc(doc(c.firestore(), T + '/persons/pC')));
+  await assertSucceeds(unlink(editor(), 'ed', 'pC'));
+  // nach dem Verlassen der Familie die eigene Zuordnung aufräumen
+  await assertSucceeds(updateDoc(doc(viewer(), T), {'members.vi':deleteField(), memberIds:arrayRemove('vi')}));
+  await assertSucceeds(unlink(viewer(), 'vi', 'pB'));
+});

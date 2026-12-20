@@ -213,6 +213,36 @@ service cloud.firestore {
           && !(request.auth.uid in get(/databases/$(db)/documents/trees/$(t)).data.memberIds)
           && request.auth.uid in getAfter(/databases/$(db)/documents/trees/$(t)).data.memberIds;
       }
+      // Wer bin ich im Stammbaum: links/{uid} = {person, at}, claims/{person} = {uid}.
+      // Beide entstehen zusammen; eine Person gehört höchstens einem Konto. Ändern kann man sich danach nicht mehr,
+      // lösen kann nur ein Verwalter (oder man selbst, wenn die Person gelöscht wurde oder man die Familie verlassen hat).
+      function personPath(p) { return /databases/$(db)/documents/trees/$(t)/persons/$(p); }
+      function linkPath(u) { return /databases/$(db)/documents/trees/$(t)/links/$(u); }
+      function claimPath(p) { return /databases/$(db)/documents/trees/$(t)/claims/$(p); }
+      match /links/{u} {
+        allow read: if isMember();
+        allow create: if isMember() && request.auth.uid == u
+          && request.resource.data.keys().hasOnly(['person', 'at'])
+          && request.resource.data.person is string && validId(request.resource.data.person)
+          && request.resource.data.at == request.time
+          && exists(personPath(request.resource.data.person))
+          && getAfter(claimPath(request.resource.data.person)).data.uid == u;
+        allow delete: if isOwner()
+          || (signedIn() && request.auth.uid == u
+            && (!exists(personPath(resource.data.person))
+              || !(u in getAfter(/databases/$(db)/documents/trees/$(t)).data.memberIds)));
+      }
+      match /claims/{p} {
+        allow read: if isMember();
+        allow create: if isMember()
+          && request.resource.data.keys().hasOnly(['uid'])
+          && request.resource.data.uid == request.auth.uid
+          && !exists(linkPath(request.auth.uid))
+          && getAfter(linkPath(request.auth.uid)).data.person == p;
+        // nur zusammen mit dem eigenen Link (dessen Regel prüft, ob man lösen darf)
+        allow delete: if isOwner()
+          || (signedIn() && resource.data.uid == request.auth.uid && !existsAfter(linkPath(request.auth.uid)));
+      }
       match /invites/{code} {
         // Wer den (geheimen, zufälligen) Code kennt, darf genau diese Einladung lesen
         allow get: if signedIn() && validId(code);
