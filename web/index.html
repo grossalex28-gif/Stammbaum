@@ -29,7 +29,7 @@ header{grid-column:1/3;display:flex;align-items:center;gap:6px;padding:8px 12px;
 .btn.icon{padding:5px 9px;font-size:16px;line-height:1}
 #search{border:1px solid var(--line);border-radius:8px;padding:6px 10px;width:170px;flex:0 1 170px;min-width:110px;background:#fff}
 #stage{position:relative;overflow:hidden;cursor:grab;touch-action:none;background-color:#f7f3ec;background-image:radial-gradient(#ddd2c2 1.1px,transparent 1.2px);background-size:24px 24px}
-#stage.panning{cursor:grabbing}
+#stage.panning,#stage.linegrab{cursor:grabbing}
 .cloudbox{background:#eef4ea;border:1px solid #d3e2c8;border-radius:10px;padding:10px 12px;margin-bottom:14px;font-size:13.5px;line-height:1.45}
 .cloudbox .btn{margin:8px 6px 0 0}
 .cloudbox.localbox{background:#fbf3e4;border-color:#ecd7b0}
@@ -564,6 +564,8 @@ function normalize(){
   // einmalig: Druck auf A2 als Standard, Fotogröße automatisch maximal
   if (st.fitV !== 1){ st.paper = 'A2'; st.autoFit = true; st.fitV = 1; }
   ['lineColor', 'partnerColor'].forEach(k => { if (!HEX.test(st[k] || '')) st[k] = DEFAULT_SETTINGS[k]; });
+  // verschobene Linien gelöschter Familien vergessen
+  if (st.lineAdj){ const have = new Set(S.unions.map(u => u.id)); for (const id in st.lineAdj) if (!have.has(id)) delete st.lineAdj[id]; }
   // alte Notiz „Hochzeit: …“ in das Ehe-Feld übernehmen
   for (const id in P){
     const p = P[id]; if (!p.notes || !/Hochzeit\s*:/i.test(p.notes)) continue;
@@ -1043,7 +1045,7 @@ function iconPath(type, x, y){
   return d;
 }
 function buildLines(pos){
-  const paths = [], icons = [], rowGroups = {}, stagger = new Map();
+  const paths = [], icons = [], lineSegs = [], rowGroups = {}, stagger = new Map();
   S.unions.filter(u => u.children.length).forEach(u => {
     const g = Math.round(Math.min(...u.children.map(c => pos[c].y)) / 10);
     (rowGroups[g] = rowGroups[g] || []).push(u);
@@ -1066,9 +1068,9 @@ function buildLines(pos){
       const stk = layout.stacked || {}, colsK = {}, deepK = new Set(), spines = [];
       u.children.forEach(c => { if (stk[c] && pos[c]){ const k = Math.round(pos[c].x); (colsK[k] = colsK[k] || []).push(c); } });
       Object.values(colsK).forEach(cl => { if (cl.length < 2) return; cl.sort((a, b) => pos[a].y - pos[b].y); cl.slice(1).forEach(c => deepK.add(c)); spines.push(cl.map(c => pos[c])); });
-      const kids = u.children.filter(c => !deepK.has(c)).map(id => pos[id]), an = anchor(u, pos);
+      const kidIds = u.children.filter(c => !deepK.has(c)), kids = kidIds.map(id => pos[id]), an = anchor(u, pos);
       const top = Math.min(...kids.map(k => k.y - H / 2));
-      const busY = top - 32 - (stagger.get(u) || 0);
+      let busY = top - 32 - (stagger.get(u) || 0);
       const xs = kids.map(k => k.x); let d = '';
       let sy = an ? an.y + (u.partners.length === 2 ? 11 : 0) : busY;
       // Stehen in der Generation der Eltern Karten untereinander: erst senkrecht darunter, dann verzweigen (sonst laufen
@@ -1081,9 +1083,27 @@ function buildLines(pos){
         // geschwungene Äste wie bei einer Mindmap
         kids.forEach(k => { const ty = k.y - H / 2, my = sy + (ty - sy) * 0.55; d += `M${an.x} ${sy}C${an.x} ${my} ${k.x} ${my} ${k.x} ${ty}`; });
       } else {
-        if (an){ xs.push(an.x); d += `M${an.x} ${sy}V${busY}`; }
-        d += `M${Math.min(...xs)} ${busY}H${Math.max(...xs)}`;
-        kids.forEach(k => d += `M${k.x} ${busY}V${k.y - H / 2}`);
+        // Eckig: Kanten lassen sich von Hand verschieben (lange drücken, dann ziehen; gespeichert in settings.lineAdj):
+        // b = waagerechte Leiste nach oben/unten, p = Linie von den Eltern und k = Linie zu einem Kind nach links/rechts.
+        // Die angrenzenden Kanten passen ihre Länge an, versetzte senkrechte Linien bekommen einen kurzen Absatz
+        const adj = (S.settings.lineStyle === 'square' && S.settings.lineAdj && S.settings.lineAdj[u.id]) || {}, ka = adj.k || {};
+        const bus0 = busY, bLo = an ? sy + 8 : -Infinity, bHi = top - 8; // Grenzen der Leiste: unter den Eltern, über den Kindern
+        if (adj.b) busY = Math.min(bHi, Math.max(bLo, busY + adj.b));
+        const segs = [], bx = kids.map((k, i) => k.x + (ka[kidIds[i]] || 0));
+        if (an){
+          const px = an.x + (adj.p || 0), jy = sy + Math.min(14, (busY - sy) / 2);
+          if (px !== an.x){ d += `M${an.x} ${sy}V${jy}H${px}V${busY}`; segs.push({k:'p', x1:px, y1:jy, x2:px, y2:busY}); }
+          else { d += `M${an.x} ${sy}V${busY}`; segs.push({k:'p', x1:px, y1:sy, x2:px, y2:busY}); }
+          bx.push(px);
+        }
+        const x0 = Math.min(...bx), x1 = Math.max(...bx);
+        d += `M${x0} ${busY}H${x1}`; segs.push({k:'b', x1:x0, y1:busY, x2:x1, y2:busY, lo:bLo - bus0, hi:bHi - bus0});
+        kids.forEach((k, i) => {
+          const ty = k.y - H / 2, x = bx[i];
+          if (x !== k.x){ const jy = ty - Math.min(12, (ty - busY) / 2); d += `M${x} ${busY}V${jy}H${k.x}V${ty}`; segs.push({k:'k', c:kidIds[i], x1:x, y1:busY, x2:x, y2:jy}); }
+          else { d += `M${x} ${busY}V${ty}`; segs.push({k:'k', c:kidIds[i], x1:x, y1:busY, x2:x, y2:ty}); }
+        });
+        lineSegs.push(...segs.map(s => ({...s, u})));
       }
       // gestapelte Kinder: Leiste links neben der Spalte, an die Linie von den Eltern angeschlossen, mit Abzweig zu jedem Foto
       spines.forEach(cl => { const t = cl[0], top = t.y - H / 2, xs_ = t.x - W / 2 - 7, fy = FY(), half = ONLY ? PH / 2 : W / 2;
@@ -1094,7 +1114,7 @@ function buildLines(pos){
       paths.push({u, d, stroke:unionColor(u), width:lw, dash:u.partners.length ? null : '3 4'});
     }
   });
-  return {paths, icons};
+  return {paths, icons, lineSegs};
 }
 /* screen = Bildschirm: Linien außerhalb einer markierten Familie treten zurück */
 function linesSVG(pos, screen){
@@ -1109,7 +1129,13 @@ function linesSVG(pos, screen){
   });
   return s;
 }
-const redrawLines = () => { svg.innerHTML = linesSVG(curPos, true); };
+let lineHi = null; // gegriffene Kante der eckigen Linien, wird beim Verschieben hervorgehoben
+const sameSeg = (s, h) => s.u.id === h.u && s.k === h.k && (s.k !== 'k' || s.c === h.c);
+const redrawLines = () => {
+  let hi = '';
+  if (lineHi){ const s = buildLines(curPos).lineSegs.find(x => sameSeg(x, lineHi)); if (s) hi = `<path d="M${s.x1} ${s.y1}L${s.x2} ${s.y2}" stroke="#e0a030" stroke-width="${lineW() + 7}" stroke-linecap="round" opacity=".45"/>`; }
+  svg.innerHTML = hi + linesSVG(curPos, true);
+};
 
 /* ---------- Darstellung ---------- */
 function cardHTML(p, opts = {}){
@@ -1364,6 +1390,7 @@ function groupUnions(){
    - antippen = auswählen, auf leere Fläche tippen = Auswahl aufheben
    - ausgewählte Person(en) ziehen = verschieben
    - Doppelklick + halten auf leerer Fläche (oder Umschalt + ziehen) = Rahmen zum Markieren
+   - eckige Linien: eine Kante lange drücken (ohne zu bewegen), dann ziehen = nur diese Kante verschieben
    - zwei Finger = zoomen (bricht ein begonnenes Verschieben ab) */
 const touches = new Map(); let gest = null, pinchSt = null, lastTap = null;
 const marquee = document.createElement('div'); marquee.className = 'marquee'; stage.appendChild(marquee);
@@ -1394,8 +1421,9 @@ stage.addEventListener('pointerdown', e => {
     else if (!id && ((dbl && lastTap.empty) || e.shiftKey)) mode = 'marquee';
     gest = {mode, id, target:e.target, sx:e.clientX, sy:e.clientY, vx:view.x, vy:view.y, type:e.pointerType, shift:e.shiftKey, add:e.shiftKey || e.ctrlKey || e.metaKey, moved:false, dbl, started:false};
     if (mode === 'pan') stage.classList.add('panning');
+    if (mode === 'pan' && !id && !READONLY && e.button === 0 && S.settings.lineStyle === 'square'){ const g = gest; g.lp = setTimeout(() => grabLine(g), LONG_MS); }
   } else if (touches.size === 2){
-    cancelDrag(); marquee.style.display = 'none';
+    cancelDrag(); cancelLine(); marquee.style.display = 'none';
     gest = {mode:'pinch', moved:true}; startPinch();
   }
 });
@@ -1411,6 +1439,8 @@ stage.addEventListener('pointermove', e => {
   }
   if (!gest.moved && Math.hypot(e.clientX - gest.sx, e.clientY - gest.sy) < tapTol(gest.type)) return;
   gest.moved = true;
+  if (gest.lp){ clearTimeout(gest.lp); gest.lp = null; }
+  if (gest.mode === 'line'){ const v = gest.seg.k === 'b' ? (e.clientY - gest.sy) / view.k : (e.clientX - gest.sx) / view.k; setLineAdj(gest.seg, Math.min(gest.hi, Math.max(gest.lo, gest.base + v))); redrawLines(); return; }
   if (gest.mode === 'pan'){ view.x = gest.vx + e.clientX - gest.sx; view.y = gest.vy + e.clientY - gest.sy; applyView(); }
   else if (gest.mode === 'drag'){
     if (!gest.started){
@@ -1431,6 +1461,40 @@ stage.addEventListener('pointermove', e => {
     for (const id in cardEls) cardEls[id].classList.toggle('pre', hit.includes(id));
   }
 });
+/* Eckige Linien: Kante lange drücken, dann ziehen (waagerechte Kanten nach oben/unten, senkrechte nach links/rechts) */
+const LONG_MS = 500;
+const segDist = (x, y, s) => Math.hypot(Math.max(Math.min(s.x1, s.x2) - x, 0, x - Math.max(s.x1, s.x2)), Math.max(Math.min(s.y1, s.y2) - y, 0, y - Math.max(s.y1, s.y2)));
+function lineAt(cx, cy, touch){
+  const r = stage.getBoundingClientRect(), x = (cx - r.left - view.x) / view.k, y = (cy - r.top - view.y) / view.k;
+  let best = null, bd = (touch ? 16 : 9) / view.k;
+  buildLines(curPos).lineSegs.forEach(s => { const d = segDist(x, y, s); if (d < bd){ bd = d; best = s; } });
+  return best;
+}
+function lineAdjOf(seg){ const a = (S.settings.lineAdj || {})[seg.u] || {}; return seg.k === 'k' ? (a.k || {})[seg.c] || 0 : a[seg.k] || 0; }
+function setLineAdj(seg, v){
+  v = Math.abs(v) < 4 ? 0 : Math.round(v); // nahe der Ausgangslage einrasten
+  const all = S.settings.lineAdj = S.settings.lineAdj || {}, a = all[seg.u] = all[seg.u] || {};
+  if (seg.k === 'k'){ a.k = a.k || {}; if (v) a.k[seg.c] = v; else delete a.k[seg.c]; if (!Object.keys(a.k).length) delete a.k; }
+  else if (v) a[seg.k] = v; else delete a[seg.k];
+  if (!Object.keys(a).length) delete all[seg.u];
+}
+function grabLine(g){
+  g.lp = null;
+  if (gest !== g || g.moved || touches.size !== 1 || S.settings.lineStyle !== 'square') return;
+  const s = lineAt(g.sx, g.sy, g.type === 'touch'); if (!s) return;
+  g.mode = 'line'; g.seg = {u:s.u.id, k:s.k, c:s.c}; g.lo = s.lo ?? -Infinity; g.hi = s.hi ?? Infinity; g.base = Math.min(g.hi, Math.max(g.lo, lineAdjOf(g.seg))); g.before = snapshot();
+  undoStack.push(g.before); redoStack.length = 0;
+  stage.classList.remove('panning'); stage.classList.add('linegrab');
+  if (g.type === 'touch' && navigator.vibrate) try { navigator.vibrate(15); } catch(_){}
+  lineHi = g.seg; redrawLines();
+  status(s.k === 'b' ? 'Linie nach oben oder unten ziehen' : 'Linie nach links oder rechts ziehen');
+}
+function endLine(){ lineHi = null; stage.classList.remove('linegrab'); redrawLines(); }
+function cancelLine(g = gest){
+  if (!g || g.mode !== 'line') return;
+  setLineAdj(g.seg, g.base); if (undoStack[undoStack.length - 1] === g.before) undoStack.pop();
+  g.mode = 'pan'; endLine(); updateToolbar();
+}
 function marqueeHits(r){
   const pos = targetPositions();
   return Object.keys(pos).filter(id => { const p = pos[id]; return p.x + W / 2 > r.x0 && p.x - W / 2 < r.x1 && p.y + H / 2 > r.y0 && p.y - H / 2 < r.y1; });
@@ -1456,6 +1520,11 @@ const stageUp = e => {
   if (touches.size) return;
   stage.classList.remove('panning');
   const g = gest; gest = null;
+  if (g.lp) clearTimeout(g.lp);
+  if (g.mode === 'line'){
+    if (e.type === 'pointercancel' || !g.moved) cancelLine(g); else { endLine(); save(); updateToolbar(); }
+    lastTap = null; return;
+  }
   for (const id in cardEls) cardEls[id].classList.remove('pre', 'dragging');
   marquee.style.display = 'none';
   if (e.type === 'pointercancel'){ cancelDrag(g); return; }
@@ -2577,7 +2646,8 @@ function openHelp(){
     <h3 class="mh">Anordnen</h3>
     <ul class="help">
       <li><b>Anordnen → Aufräumen</b> behält deine Anordnung, gleicht Abstände an und tauscht benachbarte Familien, wenn sich dadurch Linien weniger kreuzen.</li>
-      <li><b>Anordnen → Neu anordnen</b> verwirft alle Verschiebungen und sucht die Anordnung mit den wenigsten Kreuzungen.</li>
+      <li><b>Eckige Linien</b> (Einstellungen → Linien → Eckig): eine Kante etwa eine halbe Sekunde gedrückt halten, ohne die Ansicht zu bewegen, dann ziehen. Nur diese Kante wandert, die angrenzenden passen ihre Länge an. Waagerechte Kanten gehen nach oben/unten, senkrechte nach links/rechts.</li>
+      <li><b>Anordnen → Neu anordnen</b> verwirft alle Verschiebungen (auch verschobene Linien) und sucht die Anordnung mit den wenigsten Kreuzungen.</li>
       <li>Für viele Personen im PDF-Dialog A1 oder A0 wählen oder die Namen ausblenden.</li>
     </ul>
     <h3 class="mh">Tastatur</h3>
@@ -2706,7 +2776,7 @@ function tidyLayout(only){
     p.dx = Math.round(px(id) - a.x); p.dy = Math.round(y0 + r * ROW_H - a.y); });
 }
 $('#bTidy').onclick = () => commit(() => tidyLayout());
-$('#bReset').onclick = () => { if (confirm('Alle manuellen Verschiebungen verwerfen und den Baum komplett automatisch neu anordnen?')) commit(() => { Object.values(S.persons).forEach(p => { p.dx = 0; p.dy = 0; }); }); };
+$('#bReset').onclick = () => { if (confirm('Alle manuellen Verschiebungen verwerfen und den Baum komplett automatisch neu anordnen?')) commit(() => { Object.values(S.persons).forEach(p => { p.dx = 0; p.dy = 0; }); delete S.settings.lineAdj; }); };
 $('#title').addEventListener('change', e => commit(() => { S.title = e.target.value.trim() || 'Mein Stammbaum'; }));
 $('#title').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#search').addEventListener('change', e => {

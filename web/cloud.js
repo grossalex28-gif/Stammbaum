@@ -290,6 +290,18 @@ const personDoc = p => ({name:String(p.name || '').slice(0, 200), gender:['', 'm
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const unionDoc = u => ({partners:(u.partners || []).slice(0, 2), children:(u.children || []).slice(0, 60), type:String(u.type || 'married').slice(0, 20), married:String(u.married || '').slice(0, 60), color:COLOR_RE.test(u.color || '') ? u.color : ''});
 const SETTING_KEYS = {lineStyle:['straight', 'square', 'curve'], cardStyle:['o', 'h', 'v'], paper:['A4', 'A3', 'A2', 'A1', 'A0'], orient:['auto', 'portrait', 'landscape'], lineMode:['family', 'soft', 'single'], pairStack:['0', '1', '2']};
+// von Hand verschobene Kanten eckiger Linien: {Familie: {b, p, k:{Kind: Wert}}}, nur Zahlen
+function cleanLineAdj(v){
+  const num = x => typeof x === 'number' && isFinite(x) && x !== 0, cl = x => Math.max(-5000, Math.min(5000, Math.round(x))), o = {};
+  for (const id in v){
+    if (!ID_RE.test(id)) continue;
+    const a = v[id] || {}, e = {};
+    if (num(a.b)) e.b = cl(a.b); if (num(a.p)) e.p = cl(a.p);
+    if (a.k && typeof a.k === 'object'){ const k = {}; for (const c in a.k) if (ID_RE.test(c) && num(a.k[c])) k[c] = cl(a.k[c]); if (Object.keys(k).length) e.k = k; }
+    if (Object.keys(e).length) o[id] = e;
+  }
+  return o;
+}
 function cleanSettings(st){
   const o = {};
   for (const k in st || {}){
@@ -298,7 +310,8 @@ function cleanSettings(st){
     else if (['lineColor', 'partnerColor'].includes(k)){ if (COLOR_RE.test(v)) o[k] = v; }
     else if (k === 'lineWidth'){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(1, Math.min(6, v)); }
     else if (['photo', 'margin', 'rowGap', 'gapPct', 'stack', 'fitV'].includes(k)){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(0, Math.min(400, v)); }
-    else if (['showNames', 'showNotes', 'printTitle', 'ageOrder', 'autoFit'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
+    else if (['showNames', 'showNotes', 'printTitle', 'ageOrder', 'autoFit', 'stackAll'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
+    else if (k === 'lineAdj' && v && typeof v === 'object') o[k] = cleanLineAdj(v);
   }
   return o;
 }
