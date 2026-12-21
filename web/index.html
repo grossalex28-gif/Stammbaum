@@ -115,6 +115,9 @@ body.readonly #bUndo,body.readonly #bRedo{display:none}
 .mechoice .btn small{color:var(--muted);font-weight:400}
 .cmpgrid{display:grid;grid-template-columns:1fr auto;gap:6px 8px;align-items:end;margin:10px 0}
 .cmpgrid .cswap{grid-column:1 / -1;justify-self:center;margin:0}
+.fitbox{background:#faf6ef;border:1px solid #eadfce;border-radius:10px;padding:10px 12px;margin:14px 0 4px}
+.fitbox .fitres{margin-top:8px;font-size:13.5px;line-height:1.45}
+.fitbox .fitres .btn{margin-top:6px}
 .pickbar .pk{padding:6px 10px;font-size:13.5px;font-weight:600}
 .card.selected{border-color:var(--sel);box-shadow:0 0 0 3px rgba(208,138,60,.35),0 8px 22px rgba(60,40,20,.1)}
 .card.dragging{cursor:grabbing;z-index:5;box-shadow:0 0 0 3px rgba(208,138,60,.35),0 14px 30px rgba(60,40,20,.2)}
@@ -330,7 +333,7 @@ const PALETTES = {family:UCOL, soft:UCOL_SOFT};
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const PAPER = {A4:[210,297], A3:[297,420], A2:[420,594], A1:[594,841], A0:[841,1189]};
 const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A3', orient:'auto', margin:10, printTitle:true,
-  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false};
+  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false, rowGap:100, gapPct:100};
 
 /* ---------- Zustand ---------- */
 let S = null, PHOTOS = {}, selected = null, group = new Set();
@@ -435,7 +438,9 @@ let INFO = {d:0, n:0};
 function applyDims(){
   const st = S ? S.settings : DEFAULT_SETTINGS;
   PH = st.photo; VERT = st.cardStyle === 'v'; ONLY = st.cardStyle === 'o'; NAMES = !!st.showNames;
-  PARTNER_GAP = ONLY ? 30 : 44; BLOCK_GAP = ONLY ? 22 : 36;
+  // Abstände nebeneinander (gapPct, %) und zwischen Generationen (rowGap, px) – einstellbar, auch über „Ideal anordnen“
+  const gp = (+st.gapPct || 100) / 100, rg = Math.max(56, +st.rowGap || 100);
+  PARTNER_GAP = Math.max(ONLY ? 16 : 24, Math.round((ONLY ? 30 : 44) * gp)); BLOCK_GAP = Math.max(10, Math.round((ONLY ? 22 : 36) * gp));
   const iw = infoWidth();
   if (ONLY){
     W = NAMES ? Math.max(PH + 22, 100, iw + 8) : PH;
@@ -450,7 +455,7 @@ function applyDims(){
     const L = maxLines(tw); INFO = L;
     H = Math.max(80, PH + 24, 36 + L.d * 15 + (L.n ? 4 + L.n * 14 : 0) + 22);
   }
-  ROW_H = H + 100;
+  ROW_H = H + rg;
   for (const el of [world, $('#printRoot')]){
     el.style.setProperty('--cw', W + 'px'); el.style.setProperty('--ch', H + 'px'); el.style.setProperty('--ph', PH + 'px');
   }
@@ -1313,6 +1318,10 @@ function displaySettingsHTML(){
   const st = S.settings;
   return `<label>Fotogröße auf den Karten</label>
     <div class="rng"><input type="range" min="36" max="200" step="4" value="${st.photo}" data-set="photo"><output>${st.photo} px</output></div>
+    <label>Abstand zwischen Generationen</label>
+    <div class="rng"><input type="range" min="56" max="240" step="4" value="${st.rowGap || 100}" data-set="rowGap"><output>${st.rowGap || 100} px</output></div>
+    <label>Abstand nebeneinander</label>
+    <div class="rng"><input type="range" min="50" max="250" step="5" value="${st.gapPct || 100}" data-set="gapPct" data-unit=" %"><output>${st.gapPct || 100} %</output></div>
     <label>Kartenform</label>
     <div class="seg"><label><input type="radio" name="cs" value="o" data-set="cardStyle"${st.cardStyle === 'o' ? ' checked' : ''}>Nur Foto</label><label><input type="radio" name="cs" value="h" data-set="cardStyle"${st.cardStyle === 'h' ? ' checked' : ''}>Karte quer</label><label><input type="radio" name="cs" value="v" data-set="cardStyle"${st.cardStyle === 'v' ? ' checked' : ''}>Karte hoch</label></div>
     <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:8px"><input type="checkbox" data-set="showNames"${st.showNames ? ' checked' : ''}> Namen &amp; Daten unter den Fotos anzeigen (bei „Nur Foto“)</label>
@@ -1342,7 +1351,7 @@ function bindSettings(root, onChange){
       const k = inp.dataset.set; S.settings[k] = inp.type === 'range' ? Number(inp.value) : inp.type === 'checkbox' ? inp.checked : inp.value;
       // eigene Farbe gewählt → automatisch „Einheitlich“
       if (k === 'lineColor' && S.settings.lineMode !== 'single'){ S.settings.lineMode = 'single'; const rb = root.querySelector('[data-set=lineMode][value=single]'); if (rb) rb.checked = true; }
-      if (inp.type === 'range') inp.nextElementSibling.textContent = inp.value + ' px';
+      if (inp.type === 'range') inp.nextElementSibling.textContent = inp.value + (inp.dataset.unit || ' px');
       if (/^line|partnerColor/.test(k)) redrawLines();
       else if (k === 'ageOrder'){
         layout = computeLayout();
@@ -2671,6 +2680,84 @@ function printGeometry(){
   g.photoCM = PH * g.scale / MM / 10; g.fontPT = (ONLY ? 12.5 : 14) * g.scale * 0.75; g.names = !ONLY || NAMES; g.cardCM = W * g.scale / MM / 10;
   return g;
 }
+/* ---------- Ideale Anordnung für das gewählte Papier ----------
+   Probiert Fotogröße und Abstände durch (Kartenform bleibt) und wählt die Variante mit den größten Fotos auf dem Blatt,
+   bei der Namen lesbar bleiben (mind. 8 pt) und die Linien zwischen den Generationen genug Platz haben.
+   Bei gleich großen Fotos gewinnt die Variante, die das Blatt besser ausfüllt. */
+const FIT_MIN_PT = 8, ROW_MIN = 56;
+function fitPaper(style, coarse){
+  const st = S.settings, keep = JSON.stringify(st);
+  if (style){ st.cardStyle = style; if (style === 'o') st.showNames = true; }
+  const titleMM = st.printTitle ? 16 : 0;
+  const orients = st.orient === 'auto' ? [true, false] : [st.orient === 'landscape'];
+  const area = land => { let [pw, ph] = PAPER[st.paper]; if (land) [pw, ph] = [ph, pw]; return {aw:(pw - 2 * st.margin) * MM, ah:(ph - 2 * st.margin - titleMM - 2) * MM}; };
+  const phs = []; for (let v = 36; v <= 200; v += coarse ? 16 : 8) phs.push(v);
+  const gps = coarse ? [80, 140] : [75, 100, 150, 220];
+  let best = null; const all = [];
+  for (const ph of phs) for (const gp of gps){
+    st.photo = ph; st.gapPct = gp; st.rowGap = 100;
+    applyDims();
+    const L = computeLayout(), b = bounds(L.auto), rows = new Set(Object.values(L.gen)).size;
+    const names = !ONLY || NAMES, fs = ONLY ? 12.5 : 14, rowMax = Math.max(160, H * 1.6);
+    for (const land of orients){
+      const {aw, ah} = area(land), sW = aw / b.w;
+      let rg = 100;
+      if (rows > 1) rg = Math.max(ROW_MIN, Math.min(rowMax, 100 + (ah / sW - b.h) / (rows - 1)));
+      const bh = b.h + (rows - 1) * (rg - 100), scale = Math.min(sW, ah / bh);
+      const c = {photo:ph, gapPct:gp, rowGap:Math.round(rg), landscape:land, scale, photoMM:ph * scale / MM, fontPT:fs * scale * 0.75,
+        fill:(b.w * scale) * (bh * scale) / (aw * ah), names, style:st.cardStyle};
+      c.ok = !names || c.fontPT >= FIT_MIN_PT;
+      all.push(c);
+    }
+  }
+  const ok = all.filter(c => c.ok);
+  if (ok.length){
+    const top = Math.max(...ok.map(c => c.photoMM));
+    best = ok.filter(c => c.photoMM >= top * 0.97).sort((a, b) => b.fill - a.fill || b.photoMM - a.photoMM)[0];
+  } else best = all.sort((a, b) => b.scale - a.scale)[0]; // Baum zu groß fürs Papier: wenigstens die Schrift so groß wie möglich
+  S.settings = JSON.parse(keep); applyDims();
+  return best;
+}
+let lastFit = null;
+function applyFit(c){
+  const ok = commit(() => {
+    Object.assign(S.settings, {photo:c.photo, gapPct:c.gapPct, rowGap:c.rowGap, orient:c.landscape ? 'landscape' : 'portrait', cardStyle:c.style});
+    if (c.style === 'o') S.settings.showNames = true;
+    Object.values(S.persons).forEach(p => { p.dx = 0; p.dy = 0; });
+  });
+  if (ok){ lastFit = c; fitView(true); }
+  return ok;
+}
+const STYLE_NAME = {h:'Karte quer', v:'Karte hoch', o:'Nur Foto mit Namen'};
+const cm = v => (v / 10).toFixed(1).replace('.', ',');
+function runFit(btn, style){
+  const t = btn.innerHTML; btn.disabled = true; btn.textContent = 'Berechne…';
+  setTimeout(() => {
+    try {
+      const st = S.settings, cur = fitPaper(style);
+      let c = cur;
+      // ohne feste Vorgabe auch die anderen Kartenformen mit Namen prüfen; deutlich größere Fotos gewinnen
+      if (!style && (st.cardStyle !== 'o' || st.showNames)){
+        for (const s of ['h', 'v', 'o']){
+          if (s === st.cardStyle) continue;
+          const a = fitPaper(s);
+          if (a.ok && (!c.ok || a.photoMM > c.photoMM * 1.1)) c = a;
+        }
+        if (c !== cur) c.prev = cur;
+      }
+      if (!applyFit(c)){ btn.disabled = false; btn.innerHTML = t; return; }
+      c.paper = st.paper; lastFit = c;
+    } catch(e){ console.error(e); alert('Anordnen fehlgeschlagen: ' + e.message); }
+    closeModal(); openPrintDialog();
+  }, 30);
+}
+function showFit(m, c){
+  const out = m.querySelector('#fitOut'); if (!out) return;
+  out.innerHTML = `<div class="fitres">✓ Angeordnet für <b>${esc(c.paper)} ${c.landscape ? 'quer' : 'hoch'}</b>: Fotos <b>${cm(c.photoMM)} cm</b>${c.names ? `, Namen <b>${Math.round(c.fontPT)} pt</b>` : ''}, Blatt zu <b>${Math.round(c.fill * 100)} %</b> genutzt.
+    ${c.ok ? '' : `<br>⚠ Der Stammbaum ist für ${esc(c.paper)} sehr groß, die Schrift wird klein. Ein größeres Papierformat wählen und erneut anordnen.`}
+    ${c.prev ? `<br>Kartenform auf „${STYLE_NAME[c.style]}“ umgestellt, weil die Fotos so größer werden (mit „${STYLE_NAME[c.prev.style]}“: ${cm(c.prev.photoMM)} cm). <button type="button" class="btn small" id="fitKeep">„${STYLE_NAME[c.prev.style]}“ behalten</button>` : ''}</div>`;
+  const b = out.querySelector('#fitKeep'); if (b) b.onclick = () => runFit(b, c.prev.style);
+}
 function openPrintDialog(){
   if (!S || !Object.keys(S.persons).length) return;
   const st = S.settings;
@@ -2680,6 +2767,8 @@ function openPrintDialog(){
     <div class="seg">${Object.keys(PAPER).map(k => `<label><input type="radio" name="paper" value="${k}"${st.paper === k ? ' checked' : ''}>${k}</label>`).join('')}</div>
     <label>Ausrichtung</label>
     <div class="seg"><label><input type="radio" name="orient" value="auto"${st.orient === 'auto' ? ' checked' : ''}>Automatisch</label><label><input type="radio" name="orient" value="landscape"${st.orient === 'landscape' ? ' checked' : ''}>Quer</label><label><input type="radio" name="orient" value="portrait"${st.orient === 'portrait' ? ' checked' : ''}>Hoch</label></div>
+    <div class="fitbox"><button type="button" class="btn primary" id="doFit"${READONLY ? ' disabled' : ''}>✨ Ideal für <span id="fitPaper">${st.paper}</span> anordnen</button>
+      <p class="hint-s">Stellt Fotogröße, Abstände und Ausrichtung so ein, dass die Fotos auf dem Blatt möglichst groß sind, wenig Fläche frei bleibt und die Linien gut erkennbar sind. Manuelle Verschiebungen werden dabei zurückgesetzt (Strg+Z macht es rückgängig).</p><div id="fitOut"></div></div>
     <div class="two"><div><label>Rand</label><div class="rng"><input type="range" min="5" max="25" step="1" value="${st.margin}" name="margin"><output>${st.margin} mm</output></div></div>
       <div><label>Titel</label><label class="ck"><input type="checkbox" name="printTitle"${st.printTitle ? ' checked' : ''}> Titel mitdrucken</label></div></div>
     <h3 style="font-size:12px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin:18px 0 0">Karten & Fotos</h3>
@@ -2693,7 +2782,10 @@ function openPrintDialog(){
       Fotos auf dem Papier: <b>${g.photoCM.toFixed(1).replace('.', ',')} cm</b> · Kartenbreite: <b>${g.cardCM.toFixed(1).replace('.', ',')} cm</b> · ${g.names ? `Namen: <b>${Math.round(g.fontPT)} pt</b>` : 'Namen ausgeblendet'}${g.names ? warn : ''}<br>
       <span class="hint-s">Tipp: Größere Fotos machen die Karten größer – der Stammbaum wird dann kleiner skaliert. Ideal für A3/A2 sind Fotos von ca. 3–5 cm.</span>`;
   };
-  m.querySelectorAll('[name=paper],[name=orient]').forEach(r => r.onchange = () => { st[r.name] = r.value; save(); info(); });
+  m.querySelectorAll('[name=paper],[name=orient]').forEach(r => r.onchange = () => { st[r.name] = r.value; save(); info(); m.querySelector('#fitPaper').textContent = st.paper; m.querySelector('#fitOut').innerHTML = ''; });
+  m.querySelector('#doFit').onclick = e => runFit(e.currentTarget);
+  if (lastFit && lastFit.paper === st.paper) showFit(m, lastFit);
+  lastFit = null;
   const mg = m.querySelector('[name=margin]'); mg.oninput = () => { st.margin = Number(mg.value); mg.nextElementSibling.textContent = mg.value + ' mm'; info(); }; mg.onchange = save;
   m.querySelector('[name=printTitle]').onchange = e => { st.printTitle = e.target.checked; save(); info(); };
   bindSettings(m.querySelector('.dset'), () => { info(); renderPanel(); });
