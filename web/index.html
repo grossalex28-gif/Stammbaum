@@ -630,7 +630,7 @@ function computeLayout(){
       const lv = (S.settings.ageOrder ? ageSorted(u.children) : u.children).filter(c => gen[c] === maxG && !uOf[c].length && puOf[c].length === 1 && !blockOf[c]);
       if (lv.length < 2) return;
       const cols = Math.ceil(lv.length / stackN), rn = Math.ceil(lv.length / cols);
-      const width = cols * W + (cols - 1) * gapC + 12;
+      const width = cols * W + (cols - 1) * gapC + 24; // links Platz für die Verbindungsleiste, symmetrisch, damit eine Spalte genau unter den Eltern steht
       const b = {members:lv, gen:maxG, width, off:{}, x:0, d:0};
       lv.forEach((m, i) => { const c = Math.floor(i / rn), r = i % rn; b.off[m] = -width / 2 + 12 + W / 2 + c * (W + gapC); yoff[m] = r * (H + gapR); blockOf[m] = b; res.stacked[m] = 1; });
       (rows[maxG] = rows[maxG] || []).push(b);
@@ -875,9 +875,12 @@ function buildLines(pos){
         d += `M${Math.min(...xs)} ${busY}H${Math.max(...xs)}`;
         kids.forEach(k => d += `M${k.x} ${busY}V${k.y - H / 2}`);
       }
-      spines.forEach(cl => { const t = cl[0], top = t.y - H / 2, xs_ = t.x - W / 2 - 7;
-        d += `M${t.x} ${top - 9}V${top}M${t.x} ${top - 9}H${xs_}V${cl[cl.length - 1].y}`;
-        cl.slice(1).forEach(k => d += `M${xs_} ${k.y}H${k.x - W / 2}`); });
+      // gestapelte Kinder: Leiste links neben der Spalte, an die Linie von den Eltern angeschlossen, mit Abzweig zu jedem Foto
+      spines.forEach(cl => { const t = cl[0], top = t.y - H / 2, xs_ = t.x - W / 2 - 7, fy = FY(), half = ONLY ? PH / 2 : W / 2;
+        const last = cl[cl.length - 1].y + fy;
+        if (!an || S.settings.lineStyle === 'square') d += `M${t.x} ${busY}H${xs_}V${last}`;
+        else d += `M${t.x} ${top - 16}V${top}M${t.x} ${top - 16}H${xs_}V${last}`;
+        cl.slice(1).forEach(k => d += `M${xs_} ${k.y + fy}H${k.x - half}`); });
       paths.push({u, d, stroke:unionColor(u), width:lw, dash:u.partners.length ? null : '3 4'});
     }
   });
