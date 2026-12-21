@@ -332,8 +332,8 @@ const UCOL_SOFT = ['#c79a6b','#7fa3bd','#c48a98','#88b392','#a698c8','#c6a073','
 const PALETTES = {family:UCOL, soft:UCOL_SOFT};
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const PAPER = {A4:[210,297], A3:[297,420], A2:[420,594], A1:[594,841], A0:[841,1189]};
-const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A3', orient:'auto', margin:10, printTitle:true,
-  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false, rowGap:100, gapPct:100};
+const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A2', orient:'auto', margin:10, printTitle:true,
+  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false, rowGap:100, gapPct:100, autoFit:true, stack:0, pairStack:'0'};
 
 /* ---------- Zustand ---------- */
 let S = null, PHOTOS = {}, selected = null, group = new Set();
@@ -443,7 +443,7 @@ function applyDims(){
   PARTNER_GAP = Math.max(ONLY ? 16 : 24, Math.round((ONLY ? 30 : 44) * gp)); BLOCK_GAP = Math.max(10, Math.round((ONLY ? 22 : 36) * gp));
   const iw = infoWidth();
   if (ONLY){
-    W = NAMES ? Math.max(PH + 22, 100, iw + 8) : PH;
+    W = NAMES ? Math.max(PH + 12, 64, iw + 8) : PH;
     const L = NAMES ? maxLines(W - 4) : {d:0, n:0}; INFO = L;
     H = PH + (NAMES ? 10 + 30 + L.d * 13 + (L.n ? 3 + L.n * 12.5 : 0) + 2 : 0);
   } else if (VERT){
@@ -561,6 +561,8 @@ function normalize(){
   });
   const st = S.settings;
   if (!PALETTES[st.lineMode] && st.lineMode !== 'single') st.lineMode = 'family';
+  // einmalig: Druck auf A2 als Standard, Fotogröße automatisch maximal
+  if (st.fitV !== 1){ st.paper = 'A2'; st.autoFit = true; st.fitV = 1; }
   ['lineColor', 'partnerColor'].forEach(k => { if (!HEX.test(st[k] || '')) st[k] = DEFAULT_SETTINGS[k]; });
   // alte Notiz „Hochzeit: …“ in das Ehe-Feld übernehmen
   for (const id in P){
@@ -617,11 +619,36 @@ function computeLayout(){
   const padj = {}; ids.forEach(id => padj[id] = []);
   S.unions.forEach(u => { if (u.partners.length === 2){ const [a, b] = u.partners; if (gen[a] === gen[b]){ padj[a].push({o:b, u}); padj[b].push({o:a, u}); } } });
   const blockOf = {}, rows = {};
+  // Platzsparend: Kinder ohne eigene Familie in der untersten Generation untereinander (stack = max. Karten je Spalte)
+  const stackN = Math.floor(+S.settings.stack || 0), yoff = {}, rowExtra = {}; res.stacked = {};
+  // Ehepaare untereinander (pairStack): 0 nie, 1 in den breiten Generationen, 2 überall
+  const ps = String(S.settings.pairStack || '0'), cnt = {}; ids.forEach(i => cnt[gen[i]] = (cnt[gen[i]] || 0) + 1);
+  const maxCnt = Math.max(...Object.values(cnt)), pairRow = g => ps === '2' || (ps === '1' && cnt[g] >= maxCnt * 0.7);
+  if (stackN >= 2){
+    const maxG = Math.max(...ids.map(i => gen[i])), gapC = Math.max(BLOCK_GAP, 16), gapR = 18;
+    S.unions.forEach(u => {
+      const lv = (S.settings.ageOrder ? ageSorted(u.children) : u.children).filter(c => gen[c] === maxG && !uOf[c].length && puOf[c].length === 1 && !blockOf[c]);
+      if (lv.length < 2) return;
+      const cols = Math.ceil(lv.length / stackN), rn = Math.ceil(lv.length / cols);
+      const width = cols * W + (cols - 1) * gapC + 12;
+      const b = {members:lv, gen:maxG, width, off:{}, x:0, d:0};
+      lv.forEach((m, i) => { const c = Math.floor(i / rn), r = i % rn; b.off[m] = -width / 2 + 12 + W / 2 + c * (W + gapC); yoff[m] = r * (H + gapR); blockOf[m] = b; res.stacked[m] = 1; });
+      (rows[maxG] = rows[maxG] || []).push(b);
+    });
+  }
   for (const id of ids.slice().sort((a, b) => disc[a] - disc[b])){
     if (blockOf[id]) continue;
     const comp = [], st = [id], seen = new Set([id]);
     while (st.length){ const x = st.pop(); comp.push(x); padj[x].forEach(e => { if (!seen.has(e.o)){ seen.add(e.o); st.push(e.o); } }); }
-    const chain = buildChain(comp, padj, disc);
+    let chain = buildChain(comp, padj, disc);
+    if (chain.length === 2 && pairRow(gen[id])){
+      // Ehepaar untereinander: wer Eltern im Stammbaum hat, steht oben (dort kommt die Linie von den Eltern an)
+      if (!puOf[chain[0]].length && puOf[chain[1]].length) chain = [chain[1], chain[0]];
+      const b = {members:chain, gen:gen[id], width:W, off:{[chain[0]]:0, [chain[1]]:0}, x:0, d:0};
+      chain.forEach(m => blockOf[m] = b); yoff[chain[1]] = H + PAIR_VGAP; res.stacked[chain[0]] = res.stacked[chain[1]] = 1;
+      rowExtra[b.gen] = H + PAIR_VGAP;
+      (rows[b.gen] = rows[b.gen] || []).push(b); continue;
+    }
     const width = chain.length * W + (chain.length - 1) * PARTNER_GAP;
     const b = {members:chain, gen:gen[id], width, off:{}, x:0, d:0};
     chain.forEach((m, i) => { b.off[m] = -width / 2 + W / 2 + i * (W + PARTNER_GAP); blockOf[m] = b; });
@@ -714,7 +741,9 @@ function computeLayout(){
   }
   res.crossings = bestC;
   let minX = Infinity; ids.forEach(id => minX = Math.min(minX, px(id)));
-  ids.forEach(id => { res.auto[id] = {x:px(id) - minX + W / 2 + 60, y:(gen[id] - gens[0]) * ROW_H + H / 2 + 70}; res.gen[id] = gen[id]; });
+  const yRow = {}; let acc = 0; gens.forEach(g => { yRow[g] = (g - gens[0]) * ROW_H + acc; acc += rowExtra[g] || 0; });
+  res.stackAny = Object.keys(res.stacked).length > 0;
+  ids.forEach(id => { res.auto[id] = {x:px(id) - minX + W / 2 + 60, y:yRow[gen[id]] + H / 2 + 70 + (yoff[id] || 0)}; res.gen[id] = gen[id]; });
   return res;
 }
 function buildChain(comp, padj, disc){
@@ -789,8 +818,11 @@ function targetPositions(){
 /* ---------- Linien ---------- */
 const FY = () => ONLY ? PH / 2 - H / 2 : 0; // Höhe der Fotomitte relativ zur Knotenmitte
 const farApart = (a, b) => Math.abs(a.y - b.y) < H / 2 && Math.abs(a.x - b.x) > W + PARTNER_GAP + 8;
+const PAIR_VGAP = 30;
+const vPair = (a, b) => Math.abs(a.x - b.x) < W / 2 && Math.abs(a.y - b.y) >= H;
 function anchor(u, pos){
   if (u.partners.length === 2){ const [a, b] = u.partners.map(id => pos[id]);
+    if (vPair(a, b)) return {x:a.x, y:Math.max(a.y, b.y) + H / 2 - 9, v:true};
     if (farApart(a, b)) return {x:(a.x + b.x) / 2, y:Math.max(a.y, b.y) + H / 2 + 24};
     return {x:(a.x + b.x) / 2, y:(a.y + b.y) / 2 + FY()}; }
   if (u.partners.length === 1){ const a = pos[u.partners[0]]; return {x:a.x, y:a.y + H / 2}; }
@@ -819,12 +851,16 @@ function buildLines(pos){
     const t = REL[u.type], pc = partnerColor(u.type);
     if (u.partners.length === 2){
       const [a, b] = u.partners.map(id => pos[id]);
-      if (farApart(a, b)){ const yb = Math.max(a.y, b.y) + H / 2; paths.push({u, d:S.settings.lineStyle === 'curve' ? `M${a.x} ${a.y + H / 2}Q${(a.x + b.x) / 2} ${yb + 48} ${b.x} ${yb}` : `M${a.x} ${a.y + H / 2}L${(a.x + b.x) / 2} ${yb + 24}L${b.x} ${yb}`, stroke:pc, width:lw + .5, dash:t.dash}); }
+      if (vPair(a, b)){ const [hi, lo] = a.y < b.y ? [a, b] : [b, a]; paths.push({u, d:`M${hi.x} ${hi.y + H / 2}L${lo.x} ${lo.y - H / 2}`, stroke:pc, width:lw + .5, dash:t.dash}); }
+      else if (farApart(a, b)){ const yb = Math.max(a.y, b.y) + H / 2; paths.push({u, d:S.settings.lineStyle === 'curve' ? `M${a.x} ${a.y + H / 2}Q${(a.x + b.x) / 2} ${yb + 48} ${b.x} ${yb}` : `M${a.x} ${a.y + H / 2}L${(a.x + b.x) / 2} ${yb + 24}L${b.x} ${yb}`, stroke:pc, width:lw + .5, dash:t.dash}); }
       else paths.push({u, d:`M${a.x} ${a.y + FY()}L${b.x} ${b.y + FY()}`, stroke:pc, width:lw + .5, dash:t.dash});
-      const m = anchor(u, pos); icons.push({u, x:m.x, y:m.y, type:u.type, color:pc, title:pname(u.partners[0]) + ' & ' + pname(u.partners[1]) + ': ' + t.label});
+      const m0 = anchor(u, pos), m = m0.v ? {x:m0.x, y:Math.min(a.y, b.y) + H / 2 + PAIR_VGAP / 2} : m0; icons.push({u, x:m.x, y:m.y, type:u.type, color:pc, title:pname(u.partners[0]) + ' & ' + pname(u.partners[1]) + ': ' + t.label});
     }
     if (u.children.length){
-      const kids = u.children.map(id => pos[id]), an = anchor(u, pos);
+      const stk = layout.stacked || {}, colsK = {}, deepK = new Set(), spines = [];
+      u.children.forEach(c => { if (stk[c] && pos[c]){ const k = Math.round(pos[c].x); (colsK[k] = colsK[k] || []).push(c); } });
+      Object.values(colsK).forEach(cl => { if (cl.length < 2) return; cl.sort((a, b) => pos[a].y - pos[b].y); cl.slice(1).forEach(c => deepK.add(c)); spines.push(cl.map(c => pos[c])); });
+      const kids = u.children.filter(c => !deepK.has(c)).map(id => pos[id]), an = anchor(u, pos);
       const top = Math.min(...kids.map(k => k.y - H / 2));
       const busY = top - 32 - (stagger.get(u) || 0);
       const xs = kids.map(k => k.x); let d = '';
@@ -839,6 +875,9 @@ function buildLines(pos){
         d += `M${Math.min(...xs)} ${busY}H${Math.max(...xs)}`;
         kids.forEach(k => d += `M${k.x} ${busY}V${k.y - H / 2}`);
       }
+      spines.forEach(cl => { const t = cl[0], top = t.y - H / 2, xs_ = t.x - W / 2 - 7;
+        d += `M${t.x} ${top - 9}V${top}M${t.x} ${top - 9}H${xs_}V${cl[cl.length - 1].y}`;
+        cl.slice(1).forEach(k => d += `M${xs_} ${k.y}H${k.x - W / 2}`); });
       paths.push({u, d, stroke:unionColor(u), width:lw, dash:u.partners.length ? null : '3 4'});
     }
   });
@@ -927,6 +966,7 @@ function fullRender(animate = true){
   }
   if (animate && Object.keys(curPos).length) animateTo(target); else { curPos = target; applyPositions(); }
   renderPanel(); updateToolbar(); updateSelBar();
+  autoFitSoon();
 }
 function updateToolbar(){
   $('#bUndo').disabled = READONLY || !undoStack.length; $('#bRedo').disabled = READONLY || !redoStack.length;
@@ -1318,6 +1358,11 @@ function displaySettingsHTML(){
   const st = S.settings;
   return `<label>Fotogröße auf den Karten</label>
     <div class="rng"><input type="range" min="36" max="200" step="4" value="${st.photo}" data-set="photo"><output>${st.photo} px</output></div>
+    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:4px"><input type="checkbox" data-set="autoFit"${st.autoFit ? ' checked' : ''}> <span><b>Automatisch so groß wie möglich</b> für ${esc(st.paper)}: Fotogröße, Abstände und Stapeln passen sich der Personenzahl an</span></label>
+    <label>Ehepaare untereinander statt nebeneinander</label>
+    <div class="seg"><label><input type="radio" value="0" data-set="pairStack"${String(st.pairStack || '0') === '0' ? ' checked' : ''}>Nie</label><label><input type="radio" value="1" data-set="pairStack"${String(st.pairStack) === '1' ? ' checked' : ''}>In breiten Generationen</label><label><input type="radio" value="2" data-set="pairStack"${String(st.pairStack) === '2' ? ' checked' : ''}>Überall</label></div>
+    <label>Jüngste Generation untereinander (Kinder ohne eigene Familie)</label>
+    <div class="rng"><input type="range" min="1" max="12" step="1" value="${Math.max(1, st.stack || 1)}" data-set="stack"><output>${stackTxt(st.stack)}</output></div>
     <label>Abstand zwischen Generationen</label>
     <div class="rng"><input type="range" min="56" max="240" step="4" value="${st.rowGap || 100}" data-set="rowGap"><output>${st.rowGap || 100} px</output></div>
     <label>Abstand nebeneinander</label>
@@ -1351,7 +1396,9 @@ function bindSettings(root, onChange){
       const k = inp.dataset.set; S.settings[k] = inp.type === 'range' ? Number(inp.value) : inp.type === 'checkbox' ? inp.checked : inp.value;
       // eigene Farbe gewählt → automatisch „Einheitlich“
       if (k === 'lineColor' && S.settings.lineMode !== 'single'){ S.settings.lineMode = 'single'; const rb = root.querySelector('[data-set=lineMode][value=single]'); if (rb) rb.checked = true; }
-      if (inp.type === 'range') inp.nextElementSibling.textContent = inp.value + (inp.dataset.unit || ' px');
+      if (inp.type === 'range') inp.nextElementSibling.textContent = k === 'stack' ? stackTxt(+inp.value) : inp.value + (inp.dataset.unit || ' px');
+      // Regler von Hand bewegt: automatische Größe aus
+      if (FIT_KEYS.includes(k) && S.settings.autoFit){ S.settings.autoFit = false; const cb = root.querySelector('[data-set=autoFit]'); if (cb) cb.checked = false; }
       if (/^line|partnerColor/.test(k)) redrawLines();
       else if (k === 'ageOrder'){
         layout = computeLayout();
@@ -1362,7 +1409,7 @@ function bindSettings(root, onChange){
       else { applyDims(); layout = computeLayout(); syncCards(); curPos = targetPositions(); applyPositions(); }
       if (onChange) onChange();
     });
-    inp.addEventListener('change', () => { if (before !== null && before !== snapshot()){ undoStack.push(before); redoStack.length = 0; } before = null; save(); updateToolbar(); });
+    inp.addEventListener('change', () => { if (before !== null && before !== snapshot()){ undoStack.push(before); redoStack.length = 0; } before = null; save(); updateToolbar(); if (autoFitNow(inp.dataset.set === 'autoFit')){ syncFitInputs(root); if (onChange) onChange(); } });
   });
   const ru = root.querySelector('#resetUC');
   if (ru) ru.onclick = () => commit(() => { S.unions.forEach(u => u.color = ''); });
@@ -1390,6 +1437,7 @@ function remoteRender(){
   const target = targetPositions(); if (Object.keys(curPos).length) animateTo(target); else { curPos = target; applyPositions(); }
   const a = document.activeElement, typing = a && $('#panel').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
   if (!typing) renderPanel(); updateToolbar(); updateSelBar();
+  autoFitSoon();
 }
 function renderPanel0(){
   const el = $('#panel');
@@ -2370,6 +2418,7 @@ function tidyLayout(only){
     for (const id in keep){ S.persons[id].dx = keep[id].dx; S.persons[id].dy = keep[id].dy; }
     return;
   }
+  if (layout.stackAny){ Object.values(S.persons).forEach(p => { p.dx = 0; p.dy = 0; }); return; } // gestapelt: die automatische Anordnung ist schon aufgeräumt
   const pos = targetPositions(), ids = Object.keys(pos); if (!ids.length) return false;
   const y0 = Math.min(...ids.map(id => layout.auto[id].y));
   const uOf = {}, puOf = {}; ids.forEach(id => { uOf[id] = []; puOf[id] = []; });
@@ -2684,49 +2733,96 @@ function printGeometry(){
    Probiert Fotogröße und Abstände durch (Kartenform bleibt) und wählt die Variante mit den größten Fotos auf dem Blatt,
    bei der Namen lesbar bleiben (mind. 8 pt) und die Linien zwischen den Generationen genug Platz haben.
    Bei gleich großen Fotos gewinnt die Variante, die das Blatt besser ausfüllt. */
-const FIT_MIN_PT = 8, ROW_MIN = 56;
-function fitPaper(style, coarse){
+const FIT_MIN_PT = 8, ROW_MIN = 56, FIT_KEYS = ['photo', 'gapPct', 'rowGap', 'stack', 'pairStack'];
+const stackTxt = v => (+v || 0) >= 2 ? `max. ${v} untereinander` : 'nebeneinander';
+// größte Gruppe von Geschwistern ohne eigene Familie in der untersten Generation (nur diese lassen sich stapeln)
+function leafGroupMax(){
+  const L = computeLayout(), maxG = Math.max(...Object.values(L.gen));
+  const fam = new Set(); S.unions.forEach(u => { if (u.partners.length === 2 || u.children.length) u.partners.forEach(p => fam.add(p)); });
+  const pc = {}; S.unions.forEach(u => u.children.forEach(c => pc[c] = (pc[c] || 0) + 1));
+  let m = 0; S.unions.forEach(u => { m = Math.max(m, u.children.filter(c => L.gen[c] === maxG && !fam.has(c) && pc[c] === 1).length); });
+  return m;
+}
+function fitPaper(style){
   const st = S.settings, keep = JSON.stringify(st);
   if (style){ st.cardStyle = style; if (style === 'o') st.showNames = true; }
   const titleMM = st.printTitle ? 16 : 0;
   const orients = st.orient === 'auto' ? [true, false] : [st.orient === 'landscape'];
   const area = land => { let [pw, ph] = PAPER[st.paper]; if (land) [pw, ph] = [ph, pw]; return {aw:(pw - 2 * st.margin) * MM, ah:(ph - 2 * st.margin - titleMM - 2) * MM}; };
-  const phs = []; for (let v = 36; v <= 200; v += coarse ? 16 : 8) phs.push(v);
-  const gps = coarse ? [80, 140] : [75, 100, 150, 220];
-  let best = null; const all = [];
-  for (const ph of phs) for (const gp of gps){
-    st.photo = ph; st.gapPct = gp; st.rowGap = 100;
+  st.stack = 0; st.pairStack = '0'; applyDims();
+  const lg = leafGroupMax(), stacks = [0, ...[2, 3, 4, 5, 6, 8, 10, 12].filter(v => v < lg), ...(lg >= 2 ? [Math.min(lg, 12)] : [])];
+  const evalOne = (ph, gp, sk, pr) => {
+    st.photo = ph; st.gapPct = gp; st.rowGap = 100; st.stack = sk; st.pairStack = pr;
     applyDims();
     const L = computeLayout(), b = bounds(L.auto), rows = new Set(Object.values(L.gen)).size;
     const names = !ONLY || NAMES, fs = ONLY ? 12.5 : 14, rowMax = Math.max(160, H * 1.6);
+    const out = [];
     for (const land of orients){
       const {aw, ah} = area(land), sW = aw / b.w;
       let rg = 100;
       if (rows > 1) rg = Math.max(ROW_MIN, Math.min(rowMax, 100 + (ah / sW - b.h) / (rows - 1)));
       const bh = b.h + (rows - 1) * (rg - 100), scale = Math.min(sW, ah / bh);
-      const c = {photo:ph, gapPct:gp, rowGap:Math.round(rg), landscape:land, scale, photoMM:ph * scale / MM, fontPT:fs * scale * 0.75,
+      const c = {photo:ph, gapPct:gp, rowGap:Math.round(rg), stack:sk, pairStack:pr, landscape:land, scale, photoMM:ph * scale / MM, fontPT:fs * scale * 0.75,
         fill:(b.w * scale) * (bh * scale) / (aw * ah), names, style:st.cardStyle};
       c.ok = !names || c.fontPT >= FIT_MIN_PT;
-      all.push(c);
+      out.push(c);
     }
-  }
-  const ok = all.filter(c => c.ok);
-  if (ok.length){
+    return out;
+  };
+  const pick = list => {
+    let ok = list.filter(c => c.ok);
+    // zu viele Personen für 8 pt: die Schrift darf etwas unter das erreichbare Maximum, dafür größere Fotos
+    if (!ok.length){ const mx = Math.max(...list.map(c => c.fontPT)); ok = list.filter(c => c.fontPT >= mx * 0.9); }
     const top = Math.max(...ok.map(c => c.photoMM));
-    best = ok.filter(c => c.photoMM >= top * 0.97).sort((a, b) => b.fill - a.fill || b.photoMM - a.photoMM)[0];
-  } else best = all.sort((a, b) => b.scale - a.scale)[0]; // Baum zu groß fürs Papier: wenigstens die Schrift so groß wie möglich
-  S.settings = JSON.parse(keep); applyDims();
+    return ok.filter(c => c.photoMM >= top * 0.97).sort((a, b) => b.fill - a.fill || b.photoMM - a.photoMM)[0];
+  };
+  // grob über alle Varianten, dann fein um die beste herum
+  let all = [];
+  for (let ph = 36; ph <= 196; ph += 20) for (const sk of stacks) for (const pr of ['0', '1', '2']) all.push(...evalOne(ph, 85, sk, pr));
+  const g = pick(all);
+  all = [g];
+  for (let ph = Math.max(36, g.photo - 12); ph <= Math.min(200, g.photo + 12); ph += 4) for (const gp of [75, 100, 150, 220]) all.push(...evalOne(ph, gp, g.stack, g.pairStack));
+  const best = pick(all);
+  // dasselbe Objekt behalten (offene Dialoge halten eine Referenz darauf)
+  Object.keys(st).forEach(k => delete st[k]); Object.assign(st, JSON.parse(keep)); applyDims();
   return best;
 }
 let lastFit = null;
+const fitVals = c => ({photo:c.photo, gapPct:c.gapPct, rowGap:c.rowGap, stack:c.stack, pairStack:c.pairStack, cardStyle:c.style});
 function applyFit(c){
   const ok = commit(() => {
-    Object.assign(S.settings, {photo:c.photo, gapPct:c.gapPct, rowGap:c.rowGap, orient:c.landscape ? 'landscape' : 'portrait', cardStyle:c.style});
+    Object.assign(S.settings, fitVals(c));
     if (c.style === 'o') S.settings.showNames = true;
     Object.values(S.persons).forEach(p => { p.dx = 0; p.dy = 0; });
   });
   if (ok){ lastFit = c; fitView(true); }
   return ok;
+}
+/* Automatisch: bei jeder Änderung an Personen, Daten, Papier oder Kartenform die größtmöglichen Fotos neu berechnen */
+let fitSig = '', fitTimer = null;
+function fitSignature(){
+  const st = S.settings;
+  return JSON.stringify([st.paper, st.orient, st.margin, st.printTitle, st.cardStyle, st.showNames, st.showNotes, st.ageOrder,
+    S.unions.map(u => [u.partners, u.children, u.married || '']), Object.values(S.persons).map(p => [p.id, p.birth, p.death, st.showNotes ? p.notes : ''])]);
+}
+function autoFitNow(force){
+  clearTimeout(fitTimer);
+  if (!S || !S.settings.autoFit || READONLY || !Object.keys(S.persons).length) return false;
+  const sig = fitSignature(); if (sig === fitSig && !force) return false;
+  fitSig = sig;
+  const c = fitPaper(), v = fitVals(c); delete v.cardStyle;
+  if (FIT_KEYS.every(k => S.settings[k] === v[k])) return false;
+  Object.assign(S.settings, v); save(); fullRender();
+  fitSig = fitSignature();
+  return true;
+}
+function autoFitSoon(){ clearTimeout(fitTimer); if (S && S.settings.autoFit && !READONLY) fitTimer = setTimeout(autoFitNow, 500); }
+// Regler in einem offenen Dialog/Panel auf die neuen Werte setzen
+function syncFitInputs(root){
+  root.querySelectorAll('[data-set=pairStack]').forEach(r => r.checked = r.value === String(S.settings.pairStack || '0'));
+  FIT_KEYS.forEach(k => { const i = root.querySelector(`[data-set=${k}]`); if (!i || i.type === 'radio') return;
+    i.value = k === 'stack' ? Math.max(1, S.settings.stack || 1) : S.settings[k];
+    i.nextElementSibling.textContent = k === 'stack' ? stackTxt(S.settings.stack) : S.settings[k] + (i.dataset.unit || ' px'); });
 }
 const STYLE_NAME = {h:'Karte quer', v:'Karte hoch', o:'Nur Foto mit Namen'};
 const cm = v => (v / 10).toFixed(1).replace('.', ',');
@@ -2782,12 +2878,13 @@ function openPrintDialog(){
       Fotos auf dem Papier: <b>${g.photoCM.toFixed(1).replace('.', ',')} cm</b> · Kartenbreite: <b>${g.cardCM.toFixed(1).replace('.', ',')} cm</b> · ${g.names ? `Namen: <b>${Math.round(g.fontPT)} pt</b>` : 'Namen ausgeblendet'}${g.names ? warn : ''}<br>
       <span class="hint-s">Tipp: Größere Fotos machen die Karten größer – der Stammbaum wird dann kleiner skaliert. Ideal für A3/A2 sind Fotos von ca. 3–5 cm.</span>`;
   };
-  m.querySelectorAll('[name=paper],[name=orient]').forEach(r => r.onchange = () => { st[r.name] = r.value; save(); info(); m.querySelector('#fitPaper').textContent = st.paper; m.querySelector('#fitOut').innerHTML = ''; });
+  m.querySelectorAll('[name=paper],[name=orient]').forEach(r => r.onchange = () => { st[r.name] = r.value; save(); if (autoFitNow()) syncFitInputs(m); info(); m.querySelector('#fitPaper').textContent = st.paper; m.querySelector('#fitOut').innerHTML = ''; });
   m.querySelector('#doFit').onclick = e => runFit(e.currentTarget);
   if (lastFit && lastFit.paper === st.paper) showFit(m, lastFit);
   lastFit = null;
   const mg = m.querySelector('[name=margin]'); mg.oninput = () => { st.margin = Number(mg.value); mg.nextElementSibling.textContent = mg.value + ' mm'; info(); }; mg.onchange = save;
-  m.querySelector('[name=printTitle]').onchange = e => { st.printTitle = e.target.checked; save(); info(); };
+  m.querySelector('[name=printTitle]').onchange = e => { st.printTitle = e.target.checked; save(); if (autoFitNow()) syncFitInputs(m); info(); };
+  mg.onchange = () => { save(); if (autoFitNow()) syncFitInputs(m); info(); };
   bindSettings(m.querySelector('.dset'), () => { info(); renderPanel(); });
   m.querySelectorAll('[data-close]').forEach(b => b.onclick = closeModal);
   m.querySelector('#doPrint').onclick = doPrint;

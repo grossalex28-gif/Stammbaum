@@ -289,7 +289,7 @@ const personDoc = p => ({name:String(p.name || '').slice(0, 200), gender:['', 'm
   photo:p.photo && ID_RE.test(p.photo) ? p.photo : null, dx:Math.round(+p.dx || 0), dy:Math.round(+p.dy || 0)});
 const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const unionDoc = u => ({partners:(u.partners || []).slice(0, 2), children:(u.children || []).slice(0, 60), type:String(u.type || 'married').slice(0, 20), married:String(u.married || '').slice(0, 60), color:COLOR_RE.test(u.color || '') ? u.color : ''});
-const SETTING_KEYS = {lineStyle:['straight', 'square', 'curve'], cardStyle:['o', 'h', 'v'], paper:['A4', 'A3', 'A2', 'A1', 'A0'], orient:['auto', 'portrait', 'landscape'], lineMode:['family', 'soft', 'single']};
+const SETTING_KEYS = {lineStyle:['straight', 'square', 'curve'], cardStyle:['o', 'h', 'v'], paper:['A4', 'A3', 'A2', 'A1', 'A0'], orient:['auto', 'portrait', 'landscape'], lineMode:['family', 'soft', 'single'], pairStack:['0', '1', '2']};
 function cleanSettings(st){
   const o = {};
   for (const k in st || {}){
@@ -297,8 +297,8 @@ function cleanSettings(st){
     if (SETTING_KEYS[k]){ if (SETTING_KEYS[k].includes(v)) o[k] = v; }
     else if (['lineColor', 'partnerColor'].includes(k)){ if (COLOR_RE.test(v)) o[k] = v; }
     else if (k === 'lineWidth'){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(1, Math.min(6, v)); }
-    else if (['photo', 'margin', 'rowGap', 'gapPct'].includes(k)){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(0, Math.min(400, v)); }
-    else if (['showNames', 'showNotes', 'printTitle', 'ageOrder'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
+    else if (['photo', 'margin', 'rowGap', 'gapPct', 'stack', 'fitV'].includes(k)){ if (typeof v === 'number' && isFinite(v)) o[k] = Math.max(0, Math.min(400, v)); }
+    else if (['showNames', 'showNotes', 'printTitle', 'ageOrder', 'autoFit'].includes(k)){ if (typeof v === 'boolean') o[k] = v; }
   }
   return o;
 }
