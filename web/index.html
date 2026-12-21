@@ -333,7 +333,7 @@ const PALETTES = {family:UCOL, soft:UCOL_SOFT};
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const PAPER = {A4:[210,297], A3:[297,420], A2:[420,594], A1:[594,841], A0:[841,1189]};
 const DEFAULT_SETTINGS = {lineStyle:'straight', photo:84, cardStyle:'o', showNames:true, showNotes:false, paper:'A2', orient:'auto', margin:10, printTitle:true,
-  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false, rowGap:100, gapPct:100, autoFit:true, stack:0, pairStack:'0'};
+  lineMode:'family', lineColor:'#8a6e52', partnerColor:'#6b4f35', lineWidth:2, ageOrder:false, rowGap:100, gapPct:100, autoFit:true, stack:0, stackAll:false, pairStack:'0'};
 
 /* ---------- Zustand ---------- */
 let S = null, PHOTOS = {}, selected = null, group = new Set();
@@ -624,16 +624,21 @@ function computeLayout(){
   // Ehepaare untereinander (pairStack): 0 nie, 1 in den breiten Generationen, 2 überall
   const ps = String(S.settings.pairStack || '0'), cnt = {}; ids.forEach(i => cnt[gen[i]] = (cnt[gen[i]] || 0) + 1);
   const maxCnt = Math.max(...Object.values(cnt)), pairRow = g => ps === '2' || (ps === '1' && cnt[g] >= maxCnt * 0.7);
+  // stackAll: auch in den älteren Generationen (die Reihe wird dann entsprechend höher)
   if (stackN >= 2){
-    const maxG = Math.max(...ids.map(i => gen[i])), gapC = Math.max(BLOCK_GAP, 16), gapR = 18;
+    const maxG = Math.max(...ids.map(i => gen[i])), gapC = Math.max(BLOCK_GAP, 16), gapR = 18, all = !!S.settings.stackAll;
     S.unions.forEach(u => {
-      const lv = (S.settings.ageOrder ? ageSorted(u.children) : u.children).filter(c => gen[c] === maxG && !uOf[c].length && puOf[c].length === 1 && !blockOf[c]);
-      if (lv.length < 2) return;
-      const cols = Math.ceil(lv.length / stackN), rn = Math.ceil(lv.length / cols);
-      const width = cols * W + (cols - 1) * gapC + 24; // links Platz für die Verbindungsleiste, symmetrisch, damit eine Spalte genau unter den Eltern steht
-      const b = {members:lv, gen:maxG, width, off:{}, x:0, d:0};
-      lv.forEach((m, i) => { const c = Math.floor(i / rn), r = i % rn; b.off[m] = -width / 2 + 12 + W / 2 + c * (W + gapC); yoff[m] = r * (H + gapR); blockOf[m] = b; res.stacked[m] = 1; });
-      (rows[maxG] = rows[maxG] || []).push(b);
+      const lv0 = (S.settings.ageOrder ? ageSorted(u.children) : u.children).filter(c => (all || gen[c] === maxG) && !uOf[c].length && puOf[c].length === 1 && !blockOf[c]);
+      const byGen = {}; lv0.forEach(c => (byGen[gen[c]] = byGen[gen[c]] || []).push(c));
+      Object.values(byGen).forEach(lv => {
+        if (lv.length < 2) return;
+        const g = gen[lv[0]], cols = Math.ceil(lv.length / stackN), rn = Math.ceil(lv.length / cols);
+        const width = cols * W + (cols - 1) * gapC + 24; // links Platz für die Verbindungsleiste, symmetrisch, damit eine Spalte genau unter den Eltern steht
+        const b = {members:lv, gen:g, width, off:{}, x:0, d:0, ncol:cols, noff:{}};
+        lv.forEach((m, i) => { const c = Math.floor(i / rn), r = i % rn; b.off[m] = -width / 2 + 12 + W / 2 + c * (W + gapC); b.noff[m] = c - (cols - 1) / 2; yoff[m] = r * (H + gapR); blockOf[m] = b; res.stacked[m] = 1; });
+        if (g !== maxG) rowExtra[g] = Math.max(rowExtra[g] || 0, (rn - 1) * (H + gapR));
+        (rows[g] = rows[g] || []).push(b);
+      });
     });
   }
   for (const id of ids.slice().sort((a, b) => disc[a] - disc[b])){
@@ -644,14 +649,14 @@ function computeLayout(){
     if (chain.length === 2 && pairRow(gen[id])){
       // Ehepaar untereinander: wer Eltern im Stammbaum hat, steht oben (dort kommt die Linie von den Eltern an)
       if (!puOf[chain[0]].length && puOf[chain[1]].length) chain = [chain[1], chain[0]];
-      const b = {members:chain, gen:gen[id], width:W, off:{[chain[0]]:0, [chain[1]]:0}, x:0, d:0};
+      const b = {members:chain, gen:gen[id], width:W, off:{[chain[0]]:0, [chain[1]]:0}, x:0, d:0, ncol:1, noff:{[chain[0]]:0, [chain[1]]:0}};
       chain.forEach(m => blockOf[m] = b); yoff[chain[1]] = H + PAIR_VGAP; res.stacked[chain[0]] = res.stacked[chain[1]] = 1;
-      rowExtra[b.gen] = H + PAIR_VGAP;
+      rowExtra[b.gen] = Math.max(rowExtra[b.gen] || 0, H + PAIR_VGAP);
       (rows[b.gen] = rows[b.gen] || []).push(b); continue;
     }
     const width = chain.length * W + (chain.length - 1) * PARTNER_GAP;
-    const b = {members:chain, gen:gen[id], width, off:{}, x:0, d:0};
-    chain.forEach((m, i) => { b.off[m] = -width / 2 + W / 2 + i * (W + PARTNER_GAP); blockOf[m] = b; });
+    const b = {members:chain, gen:gen[id], width, off:{}, x:0, d:0, ncol:chain.length, noff:{}, chain:chain.length > 1};
+    chain.forEach((m, i) => { b.off[m] = -width / 2 + W / 2 + i * (W + PARTNER_GAP); b.noff[m] = i - (chain.length - 1) / 2; blockOf[m] = b; });
     (rows[b.gen] = rows[b.gen] || []).push(b);
   }
   const gens = Object.keys(rows).map(Number).sort((a, b) => a - b);
@@ -675,74 +680,64 @@ function computeLayout(){
     });
     return n ? sum / n : b.x;
   }
-  function placeRow(row){
+  // Rahmen: die breiteste Reihe (dicht gepackt) bestimmt die Breite des Baums, keine andere Reihe ragt darüber hinaus.
+  // Sonst schieben sich einzelne Familien seitlich heraus und der Baum wird breiter als nötig (kleinere Fotos)
+  let frame = null;
+  function placeRow(row, g){
     const s = [0]; for (let i = 1; i < row.length; i++) s[i] = s[i-1] + (row[i-1].width + row[i].width) / 2 + BLOCK_GAP;
-    const y = pava(row.map((b, i) => b.d - s[i]), row.map(b => b.members.length));
+    let y = pava(row.map((b, i) => b.d - s[i]), row.map(b => b.members.length));
+    if (frame){
+      if (g === frame.g){
+        // breiteste Reihe: als Ganzes dorthin, wo ihre Blöcke im Mittel hinwollen; der Rahmen wandert mit
+        let sw = 0, sv = 0; row.forEach((b, i) => { sw += b.members.length; sv += b.members.length * (b.d - s[i]); });
+        const v = sv / sw; y = y.map(() => v); frame.L = v - row[0].width / 2;
+      } else {
+        const lo = frame.L + row[0].width / 2, hi = frame.L + frame.W - row[row.length - 1].width / 2 - s[s.length - 1];
+        if (lo <= hi) y = y.map(v => Math.min(hi, Math.max(lo, v)));
+      }
+    }
     row.forEach((b, i) => b.x = y[i] + s[i]);
   }
-  // 1) Reihenfolge: abwechselnd von oben/unten sortieren, beste Variante (wenigste Kreuzungen) behalten
+  // 1) Reihenfolge je Generation: möglichst wenige Kreuzungen, dann möglichst kurze Linien (siehe orderRows).
+  //    Hängt nur vom Aufbau des Baums ab, nicht von Fotogröße oder Abständen: deshalb zwischengespeichert
+  //    (die Suche nach der größten Fotogröße rechnet das Layout sehr oft)
   const placeSeq = row => { let x = 0; row.forEach((b, i) => { if (i) x += (row[i-1].width + b.width) / 2 + BLOCK_GAP; b.x = x; }); };
-  const edges = [];
-  S.unions.forEach(u => u.children.forEach(c => edges.push({u, c})));
-  const uAnchor = u => u.partners.length ? mean(u.partners, px) : mean(u.children, px);
-  // Kanten nach der Reihe des Kindes gruppieren: Kreuzungen lassen sich so je Reihe zählen
-  const edgesByRow = {};
-  edges.forEach(e => (edgesByRow[gen[e.c]] = edgesByRow[gen[e.c]] || []).push(e));
-  const crossRow = g => edgesByRow[g] ? countCross(edgesByRow[g].map(e => [uAnchor(e.u), px(e.c)])) : 0;
-  const crossings = () => gens.reduce((s, g) => s + crossRow(g), 0);
-  // Option „Geschwister nach Alter“: feste Reihenfolge je Familie, sonst die eingetragene als Feinsortierung
-  const ageOrder = !!S.settings.ageOrder, sibIdx = new Map();
-  S.unions.forEach(u => (ageOrder ? ageSorted(u.children) : u.children).forEach((c, i) => sibIdx.set(u.id + '|' + c, i)));
-  function enforceAge(){
-    S.unions.forEach(u => {
-      if (u.children.length < 2) return;
-      const ord = ageSorted(u.children), g = gen[ord[0]], row = rows[g], blks = ord.map(c => blockOf[c]);
-      if (!row || new Set(blks).size !== blks.length || blks.some(b => b.gen !== g)) return;
-      const slots = blks.map(b => row.indexOf(b)).sort((a, b) => a - b);
-      slots.forEach((sl, i) => row[sl] = blks[i]);
-    });
-    gens.forEach(g => placeSeq(rows[g]));
+  const ageOrder = !!S.settings.ageOrder;
+  const bkey = b => b.members.reduce((a, m) => m < a ? m : a);
+  const sig = JSON.stringify([ageOrder, S.rootId, S.unions.map(u => [u.partners, u.children]), gens.map(g => rows[g].map(b => [b.members, b.ncol]))]);
+  let ord = ORDER_CACHE.get(sig);
+  if (!ord){
+    // Mit Stapeln: von der Reihenfolge ohne Stapeln ausgehen (spart viel Rechenzeit, die Familien bleiben, wo sie waren)
+    let hint = null;
+    if ((stackN >= 2 || ps !== '0') && !computeLayout.base){
+      const st = S.settings, keep = [st.stack, st.pairStack];
+      st.stack = 0; st.pairStack = '0'; computeLayout.base = true;
+      try { const B = computeLayout(); hint = {}; for (const id in B.auto) hint[id] = B.auto[id].x; }
+      finally { [st.stack, st.pairStack] = keep; computeLayout.base = false; }
+    }
+    ord = orderRows(gens, rows, {puOf, uOf, blockOf, gen, ageOrder, rootId:S.rootId, hint});
+    ORDER_CACHE.set(sig, ord); if (ORDER_CACHE.size > 80) ORDER_CACHE.delete(ORDER_CACHE.keys().next().value);
   }
-  // Geschwister dürfen beim Entwirren nicht aneinander vorbeigetauscht werden
-  const sibs = (a, b) => a.members.some(x => puOf[x].some(u => b.members.some(y => u.children.includes(y))));
-  const canSwap = ageOrder ? (row, i) => !sibs(row[i], row[i + 1]) : undefined;
-  function key(b, down, med){
-    const v = [];
-    b.members.forEach(m => {
-      if (down) puOf[m].forEach(u => v.push(uAnchor(u) + sibIdx.get(u.id + '|' + m) * 1e-3));
-      else uOf[m].forEach(u => { if (u.children.length) v.push(med ? median(u.children.map(px)) : mean(u.children, px)); });
-    });
-    if (!v.length) return b.x;
-    return med ? median(v) : v.reduce((s, x) => s + x, 0) / v.length;
-  }
-  const snap = () => gens.map(g => rows[g].slice());
-  if (ageOrder) enforceAge();
-  let best = snap(), bestC = crossings();
-  // abwechselnd Mittelwert und Median: findet unterschiedliche Reihenfolgen, die beste gewinnt.
-  // Bei kleineren Bäumen wird zusätzlich in jedem Durchlauf entwirrt (gründlicher, bei bis zu 60 Personen noch schnell)
-  const deep = ids.length <= 60;
-  for (let it = 0; it < 40 && bestC > 0; it++){
-    const down = it % 2 === 0, med = it % 4 >= 2;
-    (down ? gens : gens.slice().reverse()).forEach(g => {
-      const row = rows[g]; row.forEach(b => b.k = key(b, down, med));
-      row.sort((a, b) => (a.k - b.k) || (a.x - b.x)); placeSeq(row);
-    });
-    if (ageOrder) enforceAge();
-    if (deep) transposeRows(gens, rows, crossRow, placeSeq, canSwap);
-    const c = crossings(); if (c < bestC){ bestC = c; best = snap(); }
-  }
-  gens.forEach((g, i) => { rows[g] = best[i]; placeSeq(rows[g]); });
-  // Feinschliff: benachbarte Blöcke tauschen, solange das Kreuzungen spart
-  if (bestC > 0){ transposeRows(gens, rows, crossRow, placeSeq, canSwap); bestC = crossings(); }
-  // 2) Positionen: Eltern über Kinder zentrieren, ohne Reihenfolge zu ändern
-  for (let it = 0; it < 80; it++){
+  gens.forEach(g => { rows[g].sort((a, b) => ord.idx[bkey(a)] - ord.idx[bkey(b)]); });
+  ord.flip.forEach(k => flipBlock(blockOf[k]));
+  gens.forEach(g => placeSeq(rows[g]));
+  let bestC = ord.C;
+  // 2) Positionen: Eltern über Kinder zentrieren, ohne Reihenfolge zu ändern, innerhalb des Rahmens
+  const rowW = g => rows[g].reduce((s, b) => s + b.width, 0) + (rows[g].length - 1) * BLOCK_GAP;
+  const gW = gens.reduce((a, g) => rowW(g) > rowW(a) ? g : a, gens[0]);
+  frame = {g:gW, W:rowW(gW), L:-rows[gW][0].width / 2};
+  for (let it = 0; it < 30; it++){
     const seq = it % 2 === 0 ? gens : gens.slice().reverse();
-    seq.forEach(g => { const row = rows[g]; row.forEach(b => b.d = desired(b)); placeRow(row); });
+    let moved = 0;
+    seq.forEach(g => { const row = rows[g], x0 = row.map(b => b.x); row.forEach(b => b.d = desired(b)); placeRow(row, g); row.forEach((b, i) => moved = Math.max(moved, Math.abs(b.x - x0[i]))); });
+    if (it > 4 && moved < .05) break; // steht still
   }
   res.crossings = bestC;
   let minX = Infinity; ids.forEach(id => minX = Math.min(minX, px(id)));
   const yRow = {}; let acc = 0; gens.forEach(g => { yRow[g] = (g - gens[0]) * ROW_H + acc; acc += rowExtra[g] || 0; });
   res.stackAny = Object.keys(res.stacked).length > 0;
+  // Unterkante der Generationen, in denen Karten untereinander stehen: die Linien zu den Kindern verzweigen erst darunter
+  res.bandBot = {}; gens.forEach(g => { if (rowExtra[g]) res.bandBot[g] = yRow[g] + H + 70 + rowExtra[g]; });
   ids.forEach(id => { res.auto[id] = {x:px(id) - minX + W / 2 + 60, y:yRow[gen[id]] + H / 2 + 70 + (yoff[id] || 0)}; res.gen[id] = gen[id]; });
   return res;
 }
@@ -765,6 +760,217 @@ function buildChain(comp, padj, disc){
   return [...left.reverse(), center, ...right];
 }
 const median = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const ORDER_CACHE = new Map();
+/* Block spiegeln (Partner-Kette von rechts nach links) */
+function flipBlock(b){ b.members.reverse(); b.members.forEach(m => { b.off[m] = -b.off[m]; b.noff[m] = -b.noff[m]; }); }
+/* Reihenfolge der Blöcke je Generation: zuerst möglichst wenige Linienkreuzungen, dann möglichst kurze Linien
+   (Kinder nah unter ihren Eltern, das spart auch Breite). Gerechnet wird mit Spalten statt Pixeln, damit das
+   Ergebnis nicht von Fotogröße und Abständen abhängt.
+   Mehrere Startreihenfolgen (eingetragen, Tiefensuche ab der Wurzelperson, zufällig gemischt), jeweils:
+   Sortieren nach Mittelwert/Median der Nachbarn, dann „Sifting“ (jeder Block probiert jeden Platz seiner Reihe)
+   und Spiegeln von Partner-Ketten, bis sich nichts mehr verbessert. Die beste Variante gewinnt.
+   Rückgabe: {idx: Schlüssel → Platz in der Reihe, flip: Schlüssel gespiegelter Blöcke, C: Kreuzungen} */
+function orderRows(gens, rows0, ctx){
+  const {puOf, uOf, blockOf, gen, ageOrder, rootId, hint} = ctx;
+  const rows = {}; gens.forEach(g => rows[g] = rows0[g].slice());
+  const blocks = gens.flatMap(g => rows[g]);
+  const bkey = b => b.members.reduce((a, m) => m < a ? m : a);
+  const flipped = new Set();
+  const npos = {};
+  const place = row => { let x = 0; row.forEach((b, i) => { if (i) x += (row[i-1].ncol + b.ncol) / 2 + .4; b.nx = x; b.members.forEach(m => npos[m] = x + b.noff[m]); }); };
+  const placeAll = () => gens.forEach(g => place(rows[g]));
+  const avg = a => { let s = 0; for (const v of a) s += v; return s / a.length; };
+  const anc = u => avg(u.partners.map(p => npos[p]));
+  // Kanten Eltern-Mitte → Kind, nach der Reihe des Kindes; Familien ohne eingetragene Eltern zählen nicht
+  const byRow = {};
+  S.unions.forEach(u => { if (u.partners.length) u.children.forEach(c => (byRow[gen[c]] = byRow[gen[c]] || []).push({u, c})); });
+  const crossRow = g => byRow[g] ? countCross(byRow[g].map(e => [anc(e.u), npos[e.c]])) : 0;
+  const score = () => { let C = 0, L = 0; gens.forEach(g => { if (!byRow[g]) return; C += crossRow(g); byRow[g].forEach(e => L += Math.abs(anc(e.u) - npos[e.c])); }); return {C, L}; };
+  const better = (a, b) => a.C < b.C || (a.C === b.C && a.L < b.L - 1e-6);
+  // Enden der Linien eines Blocks in der Reihe darüber (up) und darunter (down)
+  const ends = b => {
+    const up = [], down = [], seen = new Set();
+    b.members.forEach(m => {
+      puOf[m].forEach(u => { if (u.partners.length) up.push(anc(u)); });
+      uOf[m].forEach(u => { if (!u.children.length || seen.has(u)) return; seen.add(u); u.children.forEach(c => down.push(npos[c])); });
+    });
+    return {up, down};
+  };
+  // Geschwister-Reihenfolge: eingetragen bzw. nach Alter (fest, wenn „Geschwister nach Alter“ an ist)
+  const sibIdx = new Map(), older = new Map(), younger = new Map();
+  S.unions.forEach(u => {
+    const o = ageOrder ? ageSorted(u.children) : u.children;
+    o.forEach((c, i) => { const b = blockOf[c]; if (!sibIdx.has(b)) sibIdx.set(b, i); });
+    if (!ageOrder) return;
+    const bl = o.map(c => blockOf[c]);
+    for (let i = 0; i < bl.length; i++) for (let j = i + 1; j < bl.length; j++){
+      const a = bl[i], z = bl[j]; if (a === z || a.gen !== z.gen) continue;
+      if (!younger.has(a)) younger.set(a, new Set()); younger.get(a).add(z);
+      if (!older.has(z)) older.set(z, new Set()); older.get(z).add(a);
+    }
+  });
+  function enforceAgeRow(row){
+    S.unions.forEach(u => {
+      if (u.children.length < 2) return;
+      const blks = ageSorted(u.children).map(c => blockOf[c]);
+      if (new Set(blks).size !== blks.length || blks.some(b => row.indexOf(b) < 0)) return;
+      const slots = blks.map(b => row.indexOf(b)).sort((a, b) => a - b);
+      slots.forEach((sl, i) => row[sl] = blks[i]);
+    });
+  }
+  function sweep(down, med){
+    (down ? gens : gens.slice().reverse()).forEach(g => {
+      const row = rows[g];
+      row.forEach(b => { const e = ends(b), v = down ? e.up : e.down;
+        b.k = v.length ? (med ? median(v) : avg(v)) + (down ? (sibIdx.get(b) || 0) * 1e-3 : 0) : b.nx; });
+      row.sort((a, b) => (a.k - b.k) || (a.nx - b.nx));
+      if (ageOrder) enforceAgeRow(row);
+      place(row);
+    });
+  }
+  // Kreuzungen zwischen den Linien zweier Blöcke, wenn a links von z steht
+  const pairs = (A, Z) => { let n = 0;
+    for (const a of A.up) for (const z of Z.up) if (a > z + 1e-6) n++;
+    for (const a of A.down) for (const z of Z.down) if (a > z + 1e-6) n++;
+    return n; };
+  function siftRow(g){
+    const row = rows[g]; if (row.length < 2) return;
+    const E = new Map(); row.forEach(b => { const e = ends(b), all = e.up.concat(e.down); e.t = all.length ? avg(all) : b.nx; e.x = b.nx; E.set(b, e); });
+    for (const b of row.slice()){
+      const i0 = row.indexOf(b); row.splice(i0, 1);
+      const eb = E.get(b), n = row.length, bl = [], lb = [];
+      let cost = 0;
+      for (let j = 0; j < n; j++){ const ev = E.get(row[j]); bl[j] = pairs(eb, ev); lb[j] = pairs(ev, eb); cost += bl[j]; }
+      let lo = 0, hi = n;
+      if (older.has(b)) row.forEach((v, j) => { if (older.get(b).has(v)) lo = Math.max(lo, j + 1); });
+      if (younger.has(b)) row.forEach((v, j) => { if (younger.get(b).has(v)) hi = Math.min(hi, j); });
+      const slotX = p => n === 0 ? eb.x : p === 0 ? E.get(row[0]).x - 1 : p === n ? E.get(row[n - 1]).x + 1 : (E.get(row[p - 1]).x + E.get(row[p]).x) / 2;
+      let bestP = i0, bestC = Infinity, bestD = Infinity;
+      if (lo > hi){ row.splice(i0, 0, b); continue; }
+      for (let p = 0; p <= n; p++){
+        if (p) cost += lb[p - 1] - bl[p - 1];
+        if (p < lo || p > hi) continue;
+        const d = Math.abs(slotX(p) - eb.t);
+        if (cost < bestC || (cost === bestC && d < bestD - 1e-9)){ bestC = cost; bestD = d; bestP = p; }
+      }
+      row.splice(bestP, 0, b);
+    }
+    place(row);
+  }
+  function flips(){
+    let cur = score();
+    blocks.forEach(b => {
+      if (!b.chain) return;
+      flipBlock(b); place(rows[b.gen]);
+      const s = score();
+      if (better(s, cur)){ cur = s; if (flipped.has(b)) flipped.delete(b); else flipped.add(b); }
+      else { flipBlock(b); place(rows[b.gen]); }
+    });
+  }
+  // Ganze Familien verschieben: ein Block wandert an jeden Platz seiner Reihe, seine Nachkommen ziehen in den
+  // Reihen darunter geschlossen mit (dorthin, wo ihre Eltern jetzt stehen). Löst Kreuzungen, die das Verschieben
+  // einzelner Blöcke nicht lösen kann (z. B. eine Familie mit eingeheirateten Schwiegereltern gehört an den Rand)
+  const kidsOf = b => b.members.flatMap(m => uOf[m].flatMap(u => u.children.map(c => blockOf[c])));
+  const units = new Map();
+  const unitOf = b => {
+    if (units.has(b)) return units.get(b);
+    const set = new Set([b]), q = [b];
+    while (q.length) kidsOf(q.shift()).forEach(k => { if (k && !set.has(k) && k.gen > b.gen){ set.add(k); q.push(k); } });
+    set.delete(b); const byG = {}; set.forEach(k => (byG[k.gen] = byG[k.gen] || new Set()).add(k));
+    units.set(b, byG); return byG;
+  };
+  const upU = new Map(blocks.map(b => [b, b.members.flatMap(m => puOf[m].filter(u => u.partners.length))]));
+  const upKey = o => { const l = upU.get(o); if (!l.length) return o.nx; let t = 0; for (const u of l) t += anc(u); return t / l.length; };
+  function familyMoves(cur){
+    for (const g of gens) for (const b of rows[g].slice()){
+      const U = unitOf(b), lower = gens.filter(r => r > g && U[r]);
+      if (!lower.length) continue;
+      const n = rows[g].length, touched = [g, ...lower], G = [...new Set(touched.flatMap(r => [r, r + 1]))].filter(r => byRow[r]);
+      const part = () => { let C = 0, L = 0; G.forEach(r => { C += crossRow(r); byRow[r].forEach(e => L += Math.abs(anc(e.u) - npos[e.c])); }); return {C, L}; };
+      let before = part();
+      for (let p = 0; p < n; p++){
+        if (cur.C === 0) return score();
+        const i0 = rows[g].indexOf(b); if (p === i0) continue;
+        const s0 = touched.map(r => rows[r].slice()), back = () => touched.forEach((r, i) => { rows[r] = s0[i]; place(rows[r]); });
+        const row = rows[g]; row.splice(i0, 1); row.splice(p, 0, b);
+        if ((older.has(b) && row.some((v, j) => j > p && older.get(b).has(v))) || (younger.has(b) && row.some((v, j) => j < p && younger.get(b).has(v)))){ back(); continue; }
+        place(row);
+        lower.forEach(r => {
+          const R = rows[r], mine = R.filter(x => U[r].has(x)), others = R.filter(x => !U[r].has(x));
+          const t = avg(mine.map(upKey)), k = others.filter(o => upKey(o) < t).length;
+          rows[r] = [...others.slice(0, k), ...mine, ...others.slice(k)];
+          if (ageOrder) enforceAgeRow(rows[r]);
+          place(rows[r]);
+        });
+        const after = part(), s = {C:cur.C - before.C + after.C, L:cur.L - before.L + after.L};
+        if (better(s, cur)){ cur = s; before = after; } else back();
+      }
+    }
+    return score();
+  }
+  const snap = () => ({rows:gens.map(g => rows[g].slice()), flipped:new Set(flipped)});
+  const restore = s => {
+    gens.forEach((g, i) => rows[g] = s.rows[i].slice());
+    blocks.forEach(b => { if (flipped.has(b) !== s.flipped.has(b)){ flipBlock(b); if (flipped.has(b)) flipped.delete(b); else flipped.add(b); } });
+    placeAll();
+  };
+  let seed = 12345;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const mix = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--){ const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  // Tiefensuche ab der Wurzelperson: Familien (Kinder samt Nachkommen, Eltern eingeheirateter Partner) bleiben
+  // zusammen. Zufällig variiert (Reihenfolge der Familien, Eltern vor oder nach den Kindern) ergibt das gute,
+  // unterschiedliche Startreihenfolgen
+  function dfsOrder(random){
+    const seq = new Map();
+    const visit = b => {
+      if (!b || seq.has(b)) return; seq.set(b, seq.size);
+      const up = [], down = [];
+      b.members.forEach(m => {
+        puOf[m].forEach(u => u.partners.forEach(p => up.push(blockOf[p])));
+        uOf[m].forEach(u => down.push((ageOrder ? ageSorted(u.children) : u.children).map(c => blockOf[c])));
+      });
+      if (!random){ up.forEach(visit); down.forEach(l => l.forEach(visit)); return; }
+      const kids = () => mix(down).forEach(l => (ageOrder || rnd() < .5 ? l : mix(l)).forEach(visit));
+      if (rnd() < .5){ mix(up).forEach(visit); kids(); } else { kids(); mix(up).forEach(visit); }
+    };
+    visit(blockOf[rootId]); blocks.forEach(visit);
+    gens.forEach(g => rows[g].sort((a, b) => seq.get(a) - seq.get(b)));
+  }
+  const starts = [() => {}, () => dfsOrder(false)];
+  const shuffle = () => gens.forEach(g => rows[g] = mix(rows[g]));
+  // Aufwand nach Größe: kleine Bäume gründlich, große schnell genug zum flüssigen Bearbeiten
+  const nb = blocks.length, extra = hint ? 0 : nb <= 50 ? 6 : nb <= 100 ? 2 : 0, famMoves = !hint && nb <= 160;
+  for (let i = 0; i < extra; i++) starts.push(i % 2 ? shuffle : () => dfsOrder(true));
+  if (hint){
+    const hk = b => Math.min(...b.members.map(m => hint[m] ?? Infinity));
+    starts.length = 0; starts.push(() => gens.forEach(g => rows[g].sort((a, b) => hk(a) - hk(b))));
+  }
+  placeAll();
+  const initial = snap();
+  let best = null, bestS = null;
+  for (const start of starts){
+    restore(initial); start();
+    if (ageOrder) gens.forEach(g => enforceAgeRow(rows[g]));
+    placeAll();
+    let cur = score(), curS = snap();
+    for (let it = 0; it < 8; it++){ sweep(it % 2 === 0, it % 4 >= 2); const s = score(); if (better(s, cur)){ cur = s; curS = snap(); } }
+    restore(curS);
+    for (let r = 0; r < 20; r++){
+      gens.forEach(siftRow); gens.slice().reverse().forEach(siftRow);
+      flips();
+      let s = score();
+      if (!better(s, cur) && famMoves && cur.C > 0){ restore(curS); s = familyMoves(cur); }
+      if (better(s, cur)){ cur = s; curS = snap(); } else break;
+    }
+    if (!best || better(cur, best)){ best = cur; bestS = curS; }
+    if (best.C === 0) break;
+  }
+  restore(bestS);
+  const idx = {}; gens.forEach(g => rows[g].forEach((b, i) => idx[bkey(b)] = i));
+  const flip = [...flipped].map(bkey);
+  flipped.forEach(b => flipBlock(b)); // Blöcke unverändert zurückgeben: computeLayout spiegelt selbst anhand von flip
+  return {idx, flip, C:best.C};
+}
 /* Anzahl Kreuzungen einer Liste von Linien [x oben, x unten] zwischen zwei Reihen */
 function countCross(P){
   if (P.length < 2) return 0;
@@ -864,7 +1070,11 @@ function buildLines(pos){
       const top = Math.min(...kids.map(k => k.y - H / 2));
       const busY = top - 32 - (stagger.get(u) || 0);
       const xs = kids.map(k => k.x); let d = '';
-      const sy = an ? an.y + (u.partners.length === 2 ? 11 : 0) : busY;
+      let sy = an ? an.y + (u.partners.length === 2 ? 11 : 0) : busY;
+      // Stehen in der Generation der Eltern Karten untereinander: erst senkrecht darunter, dann verzweigen (sonst laufen
+      // schräge Linien durch die unteren Karten)
+      const bb = an && S.settings.lineStyle !== 'square' && layout.bandBot ? layout.bandBot[layout.gen[u.partners[0]]] : undefined;
+      if (bb !== undefined && bb + 10 > sy && bb + 10 < top - 16){ d += `M${an.x} ${sy}V${bb + 10}`; sy = bb + 10; }
       if (an && S.settings.lineStyle === 'straight'){
         kids.forEach(k => d += `M${an.x} ${sy}L${k.x} ${k.y - H / 2}`);
       } else if (an && S.settings.lineStyle === 'curve'){
@@ -1367,6 +1577,7 @@ function displaySettingsHTML(){
     <div class="seg"><label><input type="radio" value="0" data-set="pairStack"${String(st.pairStack || '0') === '0' ? ' checked' : ''}>Nie</label><label><input type="radio" value="1" data-set="pairStack"${String(st.pairStack) === '1' ? ' checked' : ''}>In breiten Generationen</label><label><input type="radio" value="2" data-set="pairStack"${String(st.pairStack) === '2' ? ' checked' : ''}>Überall</label></div>
     <label>Jüngste Generation untereinander (Kinder ohne eigene Familie)</label>
     <div class="rng"><input type="range" min="1" max="12" step="1" value="${Math.max(1, st.stack || 1)}" data-set="stack"><output>${stackTxt(st.stack)}</output></div>
+    <label class="ck" style="display:flex;gap:8px;align-items:center;color:var(--ink);font-size:13.5px;margin-top:4px"><input type="checkbox" data-set="stackAll"${st.stackAll ? ' checked' : ''}> auch Kinder ohne eigene Familie in älteren Generationen</label>
     <label>Abstand nebeneinander</label>
     <div class="rng"><input type="range" min="50" max="250" step="5" value="${st.gapPct || 100}" data-set="gapPct" data-unit=" %"><output>${st.gapPct || 100} %</output></div>
     <label>Kartenform</label>
@@ -2735,28 +2946,36 @@ function printGeometry(){
    Probiert Fotogröße und Abstände durch (Kartenform bleibt) und wählt die Variante mit den größten Fotos auf dem Blatt,
    bei der Namen lesbar bleiben (mind. 8 pt) und die Linien zwischen den Generationen genug Platz haben.
    Bei gleich großen Fotos gewinnt die Variante, die das Blatt besser ausfüllt. */
-const FIT_MIN_PT = 8, ROW_MIN = 56, FIT_KEYS = ['photo', 'gapPct', 'rowGap', 'stack', 'pairStack'], MANUAL_KEYS = ['gapPct', 'stack', 'pairStack'];
+const FIT_MIN_PT = 8, ROW_MIN = 56, FIT_KEYS = ['photo', 'gapPct', 'rowGap', 'stack', 'stackAll', 'pairStack'], MANUAL_KEYS = ['gapPct', 'stack', 'stackAll', 'pairStack'];
 const stackTxt = v => (+v || 0) >= 2 ? `max. ${v} untereinander` : 'nebeneinander';
 // größte Gruppe von Geschwistern ohne eigene Familie in der untersten Generation (nur diese lassen sich stapeln)
+// last: nur jüngste Generation, all: alle Generationen
 function leafGroupMax(){
   const L = computeLayout(), maxG = Math.max(...Object.values(L.gen));
-  const fam = new Set(); S.unions.forEach(u => { if (u.partners.length === 2 || u.children.length) u.partners.forEach(p => fam.add(p)); });
+  const fam = new Set(); S.unions.forEach(u => u.partners.forEach(p => fam.add(p)));
   const pc = {}; S.unions.forEach(u => u.children.forEach(c => pc[c] = (pc[c] || 0) + 1));
-  let m = 0; S.unions.forEach(u => { m = Math.max(m, u.children.filter(c => L.gen[c] === maxG && !fam.has(c) && pc[c] === 1).length); });
-  return m;
+  let last = 0, all = 0;
+  S.unions.forEach(u => {
+    const cnt = {}; u.children.forEach(c => { if (!fam.has(c) && pc[c] === 1) cnt[L.gen[c]] = (cnt[L.gen[c]] || 0) + 1; });
+    for (const g in cnt){ all = Math.max(all, cnt[g]); if (+g === maxG) last = Math.max(last, cnt[g]); }
+  });
+  return {last, all};
 }
 function fitPaper(style, fixed){
   const st = S.settings, keep = JSON.stringify(st);
-  const fx = {gp:+st.gapPct || 100, sk:Math.floor(+st.stack || 0), pr:String(st.pairStack || '0')};
+  const fx = {gp:+st.gapPct || 100, sk:Math.floor(+st.stack || 0), pr:String(st.pairStack || '0'), sa:!!st.stackAll};
   if (style){ st.cardStyle = style; if (style === 'o') st.showNames = true; }
   const titleMM = st.printTitle ? 16 : 0;
   const orients = st.orient === 'auto' ? [true, false] : [st.orient === 'landscape'];
   const area = land => { let [pw, ph] = PAPER[st.paper]; if (land) [pw, ph] = [ph, pw]; return {aw:(pw - 2 * st.margin) * MM, ah:(ph - 2 * st.margin - titleMM - 2) * MM}; };
-  st.stack = 0; st.pairStack = '0'; applyDims();
-  const lg = fixed ? 0 : leafGroupMax(), stacks = fixed ? [fx.sk] : [0, ...[2, 3, 4, 5, 6, 8, 10, 12].filter(v => v < lg), ...(lg >= 2 ? [Math.min(lg, 12)] : [])];
+  st.stack = 0; st.pairStack = '0'; st.stackAll = false; applyDims();
+  // Stapel-Varianten: [max. Karten je Spalte, auch ältere Generationen]
+  const lg = fixed ? {last:0, all:0} : leafGroupMax(), steps = [2, 3, 4, 5, 6, 8, 10, 12];
+  const stackOpts = (n, all) => n < 2 ? [] : [...steps.filter(v => v < n), Math.min(n, 12)].map(v => [v, all]);
+  const stacks = fixed ? [[fx.sk, fx.sa]] : [[0, false], ...stackOpts(lg.last, false), ...stackOpts(lg.all, true)];
   const prs = fixed ? [fx.pr] : ['0', '1', '2'];
-  const evalOne = (ph, gp, sk, pr) => {
-    st.photo = ph; st.gapPct = gp; st.rowGap = 100; st.stack = sk; st.pairStack = pr;
+  const evalOne = (ph, gp, [sk, sa], pr) => {
+    st.photo = ph; st.gapPct = gp; st.rowGap = 100; st.stack = sk; st.stackAll = sa; st.pairStack = pr;
     applyDims();
     // wie gedruckt wird: automatische Plätze plus Verschiebungen von Hand
     const L = computeLayout(), pos = {};
@@ -2769,7 +2988,7 @@ function fitPaper(style, fixed){
       let rg = 100;
       if (rows > 1) rg = Math.max(ROW_MIN, Math.min(rowMax, 100 + (ah / sW - b.h) / (rows - 1)));
       const bh = b.h + (rows - 1) * (rg - 100), scale = Math.min(sW, ah / bh);
-      const c = {photo:ph, gapPct:gp, rowGap:Math.round(rg), stack:sk, pairStack:pr, landscape:land, scale, photoMM:ph * scale / MM, fontPT:fs * scale * 0.75,
+      const c = {photo:ph, gapPct:gp, rowGap:Math.round(rg), stack:sk, stackAll:sa, pairStack:pr, landscape:land, scale, photoMM:ph * scale / MM, fontPT:fs * scale * 0.75,
         fill:(b.w * scale) * (bh * scale) / (aw * ah), names, style:st.cardStyle};
       c.ok = !names || c.fontPT >= FIT_MIN_PT;
       out.push(c);
@@ -2783,19 +3002,24 @@ function fitPaper(style, fixed){
     const top = Math.max(...ok.map(c => c.photoMM));
     return ok.filter(c => c.photoMM >= top * 0.97).sort((a, b) => b.fill - a.fill || b.photoMM - a.photoMM)[0];
   };
-  // grob über alle Varianten, dann fein um die beste herum
+  // 1) grob über alle Varianten, 2) die drei besten Varianten genauer, 3) fein um die beste herum (auch Abstand nebeneinander)
+  const gp0 = fixed ? fx.gp : 85, vkey = c => [c.stack, c.stackAll, c.pairStack].join('|');
   let all = [];
-  for (let ph = 36; ph <= 196; ph += 20) for (const sk of stacks) for (const pr of prs) all.push(...evalOne(ph, fixed ? fx.gp : 85, sk, pr));
+  for (let ph = 36; ph <= 196; ph += 40) for (const sk of stacks) for (const pr of prs) all.push(...evalOne(ph, gp0, sk, pr));
+  const tops = [];
+  for (let i = 0; i < 3; i++){ const rest = all.filter(c => !tops.some(t => vkey(t) === vkey(c))); if (!rest.length) break; tops.push(pick(rest)); }
+  all = tops.slice();
+  tops.forEach(t => { for (let ph = Math.max(36, t.photo - 32); ph <= Math.min(200, t.photo + 32); ph += 8) if (ph !== t.photo) all.push(...evalOne(ph, gp0, [t.stack, t.stackAll], t.pairStack)); });
   const g = pick(all);
   all = [g];
-  for (let ph = Math.max(36, g.photo - 12); ph <= Math.min(200, g.photo + 12); ph += 4) for (const gp of fixed ? [fx.gp] : [75, 100, 150, 220]) all.push(...evalOne(ph, gp, g.stack, g.pairStack));
+  for (let ph = Math.max(36, g.photo - 8); ph <= Math.min(200, g.photo + 8); ph += 2) for (const gp of fixed ? [fx.gp] : [75, 100, 150, 220]) all.push(...evalOne(ph, gp, [g.stack, g.stackAll], g.pairStack));
   const best = pick(all);
   // dasselbe Objekt behalten (offene Dialoge halten eine Referenz darauf)
   Object.keys(st).forEach(k => delete st[k]); Object.assign(st, JSON.parse(keep)); applyDims();
   return best;
 }
 let lastFit = null;
-const fitVals = c => ({photo:c.photo, gapPct:c.gapPct, rowGap:c.rowGap, stack:c.stack, pairStack:c.pairStack, cardStyle:c.style});
+const fitVals = c => ({photo:c.photo, gapPct:c.gapPct, rowGap:c.rowGap, stack:c.stack, stackAll:!!c.stackAll, pairStack:c.pairStack, cardStyle:c.style});
 function applyFit(c){
   const ok = commit(() => {
     Object.assign(S.settings, fitVals(c));
@@ -2809,7 +3033,7 @@ function applyFit(c){
 let fitSig = '', fitTimer = null;
 function fitSignature(){
   const st = S.settings;
-  return JSON.stringify([st.paper, st.orient, st.margin, st.printTitle, st.cardStyle, st.showNames, st.showNotes, st.ageOrder, !!st.autoFit, st.autoFit ? 0 : [st.gapPct, st.stack, st.pairStack],
+  return JSON.stringify([st.paper, st.orient, st.margin, st.printTitle, st.cardStyle, st.showNames, st.showNotes, st.ageOrder, !!st.autoFit, st.autoFit ? 0 : [st.gapPct, st.stack, !!st.stackAll, st.pairStack],
     S.unions.map(u => [u.partners, u.children, u.married || '']), Object.values(S.persons).map(p => [p.id, p.birth, p.death, st.showNotes ? p.notes : ''])]);
 }
 function autoFitNow(force){
@@ -2818,7 +3042,7 @@ function autoFitNow(force){
   const sig = fitSignature(); if (sig === fitSig && !force) return false;
   fitSig = sig;
   const auto = !!S.settings.autoFit, c = fitPaper(null, !auto), v = fitVals(c); delete v.cardStyle;
-  if (!auto){ delete v.gapPct; delete v.stack; delete v.pairStack; }
+  if (!auto){ delete v.gapPct; delete v.stack; delete v.stackAll; delete v.pairStack; }
   if (Object.keys(v).every(k => S.settings[k] === v[k])) return false;
   Object.assign(S.settings, v); save(); fullRender();
   fitSig = fitSignature();
@@ -2829,6 +3053,7 @@ function autoFitSoon(){ clearTimeout(fitTimer); if (S && !READONLY) fitTimer = s
 function syncFitInputs(root){
   root.querySelectorAll('[data-set=pairStack]').forEach(r => r.checked = r.value === String(S.settings.pairStack || '0'));
   FIT_KEYS.forEach(k => { const i = root.querySelector(`[data-set=${k}]`); if (!i || i.type === 'radio') return;
+    if (i.type === 'checkbox'){ i.checked = !!S.settings[k]; return; }
     i.value = k === 'stack' ? Math.max(1, S.settings.stack || 1) : S.settings[k];
     i.nextElementSibling.textContent = k === 'stack' ? stackTxt(S.settings.stack) : S.settings[k] + (i.dataset.unit || ' px'); });
 }
